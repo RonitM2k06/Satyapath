@@ -1,0 +1,6 @@
+# Evidence/dataset files must never be line-ending converted (hashes and PDF xref offsets).
+*.pdf binary
+*.jpg binary
+*.jpeg binary
+*.png binary
+data/synthetic/** binary
