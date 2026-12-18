@@ -1,1 +1,61 @@
-file,is_tampered,tamper_type,bbox,split,notes
+file,is_tampered,tamper_type,bbox,split,kind,notes
+cert_copymove_01.jpg,1,copy_move,338 359 170 170,test,cert,cloned stamp; source bbox=540 400 170 170
+cert_copymove_02.jpg,1,copy_move,345 343 170 170,tune,cert,cloned stamp; source bbox=540 400 170 170
+cert_copymove_03.jpg,1,copy_move,336 361 170 170,test,cert,cloned stamp; source bbox=540 400 170 170
+cert_copymove_04.jpg,1,copy_move,378 331 220 80,tune,cert,cloned signature; source bbox=90 430 220 80
+cert_copymove_05.jpg,1,copy_move,339 336 220 80,tune,cert,cloned signature; source bbox=90 430 220 80
+cert_genuine_01.jpg,0,none,,test,cert,genuine stamped certificate (one stamp)
+cert_genuine_02.jpg,0,none,,test,cert,genuine stamped certificate (one stamp)
+cert_genuine_03.jpg,0,none,,tune,cert,genuine stamped certificate (one stamp)
+cert_lowq_01.jpg,0,none,,tune,cert,genuine re-saved at JPEG q=40
+chat_edit_01.jpg,1,chat_edit,31 317 216 27,test,chat,altered message text lang=en
+chat_edit_02.jpg,1,chat_edit,30 318 212 34,tune,chat,altered message text lang=hi
+chat_edit_03.jpg,1,chat_edit,153 670 55 16,test,chat,altered message time lang=en
+chat_edit_04.jpg,1,chat_edit,449 590 62 16,tune,chat,altered message time lang=en
+chat_genuine_01.jpg,0,none,,tune,chat,genuine chat lang=en
+chat_genuine_02.jpg,0,none,,tune,chat,genuine chat lang=en
+chat_genuine_03.jpg,0,none,,tune,chat,genuine chat lang=en
+chat_genuine_04.jpg,0,none,,test,chat,genuine chat lang=hi
+chat_lowq_01.jpg,0,none,,test,chat,genuine re-saved at JPEG q=40
+chat_subtle_01.jpg,1,subtle,206 239 297 29,tune,chat,"EXPECTED MISS: message digit changed, same font and JPEG level, no EXIF"
+notice_genuine_01.jpg,0,none,,tune,notice,genuine notice issuer=0 lang=en
+notice_genuine_02.jpg,0,none,,test,notice,genuine notice issuer=1 lang=en
+notice_genuine_03.jpg,0,none,,test,notice,genuine notice issuer=2 lang=en
+notice_genuine_04.jpg,0,none,,test,notice,genuine notice issuer=3 lang=en
+notice_genuine_05.jpg,0,none,,tune,notice,genuine notice issuer=4 lang=hi
+notice_lowq_01.jpg,0,none,,tune,notice,genuine re-saved at JPEG q=35 and downscaled
+notice_recolour_01.jpg,1,emblem_recolour,317 40 160 160,tune,notice,emblem recolour; lang=en
+notice_recolour_02.jpg,1,emblem_recolour,317 40 160 160,test,notice,emblem recolour; lang=en
+notice_recolour_03.jpg,1,emblem_recolour,317 40 160 160,test,notice,emblem recolour; lang=en
+notice_swap_01.jpg,1,emblem_swap,317 40 160 160,test,notice,emblem swap; lang=en
+notice_swap_02.jpg,1,emblem_swap,317 40 160 160,tune,notice,emblem swap; lang=en
+notice_swap_03.jpg,1,emblem_swap,317 40 160 160,tune,notice,emblem swap; lang=hi
+pdf_genuine_01.pdf,0,none,,test,pdf,genuine reportlab PDF
+pdf_genuine_02.pdf,0,none,,test,pdf,genuine reportlab PDF
+pdf_genuine_03.pdf,0,none,,tune,pdf,genuine reportlab PDF
+pdf_genuine_04.pdf,0,none,,tune,pdf,genuine reportlab PDF
+pdf_genuine_05.pdf,0,none,,test,pdf,genuine reportlab PDF
+pdf_incremental_01.pdf,1,pdf_incremental,200 250 76 15,test,pdf,"amount edited via incremental update; bbox in PDF points, top-left origin; producer=Adobe Acrobat Pro 24.1"
+pdf_incremental_02.pdf,1,pdf_incremental,200 250 69 15,tune,pdf,"amount edited via incremental update; bbox in PDF points, top-left origin; producer=None"
+pdf_incremental_03.pdf,1,pdf_incremental,200 250 69 15,test,pdf,"amount edited via incremental update; bbox in PDF points, top-left origin; producer=Microsoft Word"
+pdf_incremental_04.pdf,1,pdf_incremental,200 190 71 15,tune,pdf,"payee edited via incremental update; bbox in PDF points, top-left origin; producer=None"
+pdf_incremental_05.pdf,1,pdf_incremental,200 160 61 15,test,pdf,"date edited via incremental update; bbox in PDF points, top-left origin; producer=iLovePDF"
+upi_edit_01.jpg,1,upi_edit,157 312 225 62,test,upi,edited amount lang=en; software=Adobe Photoshop 25.0
+upi_edit_02.jpg,1,upi_edit,193 312 154 62,tune,upi,edited amount lang=en; software=Canva
+upi_edit_03.jpg,1,upi_edit,55 463 138 35,test,upi,edited payee lang=en; software=None
+upi_edit_04.jpg,1,upi_edit,54 463 125 40,test,upi,edited payee lang=hi; software=PicsArt
+upi_edit_05.jpg,1,upi_edit,55 616 166 29,tune,upi,edited utr lang=en; software=None
+upi_edit_06.jpg,1,upi_edit,166 312 208 72|55 616 166 29,tune,upi,edited amount+utr lang=en; software=Snapseed 2.19
+upi_edit_07.jpg,1,upi_edit,174 312 192 62|55 463 146 30,test,upi,edited amount+payee lang=en; software=None
+upi_edit_08.jpg,1,upi_edit,55 616 166 29|55 692 236 30,tune,upi,edited utr+date lang=en; software=Adobe Photoshop 24.5
+upi_genuine_01.jpg,0,none,,test,upi,genuine UPI screenshot lang=en
+upi_genuine_02.jpg,0,none,,tune,upi,genuine UPI screenshot lang=en
+upi_genuine_03.jpg,0,none,,tune,upi,genuine UPI screenshot lang=hi
+upi_genuine_04.jpg,0,none,,tune,upi,genuine UPI screenshot lang=en
+upi_genuine_05.jpg,0,none,,test,upi,genuine UPI screenshot lang=en
+upi_genuine_06.jpg,0,none,,test,upi,genuine UPI screenshot lang=en
+upi_genuine_07.jpg,0,none,,test,upi,genuine UPI screenshot lang=hi
+upi_genuine_08.jpg,0,none,,tune,upi,genuine UPI screenshot lang=en
+upi_lowq_01.jpg,0,none,,tune,upi,genuine re-saved at JPEG q=25
+upi_lowq_02.jpg,0,none,,test,upi,genuine re-saved at JPEG q=25 and downscaled
+upi_subtle_01.jpg,1,subtle,55 618 166 27,test,upi,"EXPECTED MISS: UTR digit changed, same font and JPEG level, no EXIF"

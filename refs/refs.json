@@ -1,1 +1,210 @@
-[]
+[
+  {
+    "id": "emblem_00",
+    "name": "Aravalli State Police emblem",
+    "issuer": "Aravalli State Police",
+    "image": "refs/emblem_00.png",
+    "synthetic": true,
+    "expected_layout": {
+      "doc_type": "notice",
+      "page_size_px": [
+        794,
+        1123
+      ],
+      "bbox_px": [
+        317,
+        40,
+        160,
+        160
+      ],
+      "bbox_frac": [
+        0.3992,
+        0.0356,
+        0.2015,
+        0.1425
+      ]
+    }
+  },
+  {
+    "id": "emblem_01",
+    "name": "Kavera Gramin Bank emblem",
+    "issuer": "Kavera Gramin Bank",
+    "image": "refs/emblem_01.png",
+    "synthetic": true,
+    "expected_layout": {
+      "doc_type": "notice",
+      "page_size_px": [
+        794,
+        1123
+      ],
+      "bbox_px": [
+        317,
+        40,
+        160,
+        160
+      ],
+      "bbox_frac": [
+        0.3992,
+        0.0356,
+        0.2015,
+        0.1425
+      ]
+    }
+  },
+  {
+    "id": "emblem_02",
+    "name": "Himgiri Revenue Department emblem",
+    "issuer": "Himgiri Revenue Department",
+    "image": "refs/emblem_02.png",
+    "synthetic": true,
+    "expected_layout": {
+      "doc_type": "notice",
+      "page_size_px": [
+        794,
+        1123
+      ],
+      "bbox_px": [
+        317,
+        40,
+        160,
+        160
+      ],
+      "bbox_frac": [
+        0.3992,
+        0.0356,
+        0.2015,
+        0.1425
+      ]
+    }
+  },
+  {
+    "id": "emblem_03",
+    "name": "Sindhu Municipal Council emblem",
+    "issuer": "Sindhu Municipal Council",
+    "image": "refs/emblem_03.png",
+    "synthetic": true,
+    "expected_layout": {
+      "doc_type": "notice",
+      "page_size_px": [
+        794,
+        1123
+      ],
+      "bbox_px": [
+        317,
+        40,
+        160,
+        160
+      ],
+      "bbox_frac": [
+        0.3992,
+        0.0356,
+        0.2015,
+        0.1425
+      ]
+    }
+  },
+  {
+    "id": "emblem_04",
+    "name": "Cyber Suraksha Cell emblem",
+    "issuer": "Cyber Suraksha Cell",
+    "image": "refs/emblem_04.png",
+    "synthetic": true,
+    "expected_layout": {
+      "doc_type": "notice",
+      "page_size_px": [
+        794,
+        1123
+      ],
+      "bbox_px": [
+        317,
+        40,
+        160,
+        160
+      ],
+      "bbox_frac": [
+        0.3992,
+        0.0356,
+        0.2015,
+        0.1425
+      ]
+    }
+  },
+  {
+    "id": "emblem_05",
+    "name": "Malwa Urban Co-op Bank emblem",
+    "issuer": "Malwa Urban Co-op Bank",
+    "image": "refs/emblem_05.png",
+    "synthetic": true,
+    "expected_layout": {
+      "doc_type": "notice",
+      "page_size_px": [
+        794,
+        1123
+      ],
+      "bbox_px": [
+        317,
+        40,
+        160,
+        160
+      ],
+      "bbox_frac": [
+        0.3992,
+        0.0356,
+        0.2015,
+        0.1425
+      ]
+    }
+  },
+  {
+    "id": "emblem_06",
+    "name": "Konkan Transport Office emblem",
+    "issuer": "Konkan Transport Office",
+    "image": "refs/emblem_06.png",
+    "synthetic": true,
+    "expected_layout": {
+      "doc_type": "notice",
+      "page_size_px": [
+        794,
+        1123
+      ],
+      "bbox_px": [
+        317,
+        40,
+        160,
+        160
+      ],
+      "bbox_frac": [
+        0.3992,
+        0.0356,
+        0.2015,
+        0.1425
+      ]
+    }
+  },
+  {
+    "id": "emblem_07",
+    "name": "Vindhya Payments Ltd emblem",
+    "issuer": "Vindhya Payments Ltd",
+    "image": "refs/emblem_07.png",
+    "synthetic": true,
+    "expected_layout": {
+      "doc_type": "notice",
+      "page_size_px": [
+        794,
+        1123
+      ],
+      "bbox_px": [
+        317,
+        40,
+        160,
+        160
+      ],
+      "bbox_frac": [
+        0.3992,
+        0.0356,
+        0.2015,
+        0.1425
+      ]
+    }
+  }
+]
