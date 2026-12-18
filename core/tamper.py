@@ -1,4 +1,4 @@
-"""Module B: tamper detection (ELA, noise residual, JPEG lattice/grid; copy-move comes later).
+"""Module B: tamper detection (ELA, noise residual, JPEG lattice/grid, copy-move).
 
 Both detectors work on uint8 BGR images (OpenCV) and return a MapResult: a uint8 heatmap, a 0-1 score and
 bounding-box regions. Raw ELA / noise energy is dominated by text and edges, so each block's signal is
@@ -54,7 +54,8 @@ GRID_E0, GRID_ES = 7.0, 8.0         # cluster statistic sum(z)/sqrt(n): score re
 class Region:
     bbox: tuple[int, int, int, int]   # x, y, w, h in page-image pixels
     score: float                      # 0-1
-    z: float                          # mean robust z of its blocks
+    z: float                          # mean robust z of its blocks (copy-move: number of inlier matches)
+    pair: Optional[tuple[int, int, int, int]] = None   # copy-move: the linked source box
 
 
 @dataclass
@@ -315,6 +316,84 @@ def _merge_regions(regions: list[Region], gap: int) -> list[Region]:
     return sorted(out, key=lambda r: -r.score)
 
 
+# ---- copy-move (SIFT self-matching) ---------------------------------------------------
+CM_MAX_KP = 5000
+CM_RATIO = 0.6
+CM_MIN_DIST = 20
+CM_EPS = 10.0            # DBSCAN radius on offset vectors (px); allows ~0.9-1.1x rescaled clones
+CM_MIN_MATCHES = 8
+CM_MIN_AREA_FRAC = 0.002
+CM_MIN_SIDE = 32         # thinner clusters are repeated glyphs on a text line
+CM_PAD = 8
+CM_TEXT_H = 120         # a purely horizontal shift with boxes shorter than this = the same words on one text line
+CM_MAX_ASPECT = 6.0     # long thin strips = repeated text columns/lines
+
+
+def copy_move(img: np.ndarray) -> MapResult:
+    """Copy-move: SIFT keypoints matched against the same image; pairs clustered by offset (DBSCAN) and verified
+    with a RANSAC similarity transform. Each region is a target box linked to its source box (Region.pair).
+    Repeated glyphs (thin clusters), self-similar emblems (source and target overlap) and tiny areas are ignored."""
+    from sklearn.cluster import DBSCAN
+    H, W = img.shape[:2]
+    heat = np.zeros((H, W), np.uint8)
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    kps, des = cv2.SIFT_create(nfeatures=CM_MAX_KP).detectAndCompute(gray, None)
+    if des is None or len(kps) < CM_MIN_MATCHES * 2:
+        return MapResult("copy_move", heat, 0.0, [])
+    pairs = set()
+    for ms in cv2.BFMatcher(cv2.NORM_L2).knnMatch(des, des, k=3):
+        ms = [m for m in ms if m.trainIdx != m.queryIdx]          # skip the self-match
+        if len(ms) < 2 or ms[0].distance >= CM_RATIO * ms[1].distance:
+            continue
+        a, b = kps[ms[0].queryIdx].pt, kps[ms[0].trainIdx].pt
+        if math.hypot(a[0] - b[0], a[1] - b[1]) < CM_MIN_DIST:
+            continue
+        if (b[0], b[1]) < (a[0], a[1]):                           # canonical direction so offsets cluster
+            a, b = b, a
+        pairs.add((round(a[0], 1), round(a[1], 1), round(b[0], 1), round(b[1], 1)))
+    if len(pairs) < CM_MIN_MATCHES:
+        return MapResult("copy_move", heat, 0.0, [])
+    P = np.array(sorted(pairs), np.float32)
+    labels = DBSCAN(eps=CM_EPS, min_samples=4).fit(P[:, 2:] - P[:, :2]).labels_
+    regions: list[Region] = []
+    for lab in set(labels) - {-1}:
+        c = P[labels == lab]
+        if len(c) < CM_MIN_MATCHES:
+            continue
+        M, inl = cv2.estimateAffinePartial2D(np.ascontiguousarray(c[:, :2]).reshape(-1, 1, 2), np.ascontiguousarray(c[:, 2:]).reshape(-1, 1, 2), method=cv2.RANSAC, ransacReprojThreshold=4.0)
+        if M is None:
+            continue
+        c_in = c[inl.ravel().astype(bool)]
+        n_in = len(c_in)
+        if n_in < CM_MIN_MATCHES:
+            continue
+
+        def box(pts):
+            x0, y0 = np.maximum(pts.min(0) - CM_PAD, 0)
+            x1, y1 = np.minimum(pts.max(0) + CM_PAD, [W, H])
+            return int(x0), int(y0), int(x1 - x0), int(y1 - y0)
+        src, dst = box(c_in[:, :2]), box(c_in[:, 2:])
+        if min(src[2], src[3], dst[2], dst[3]) < CM_MIN_SIDE:
+            continue
+        if min(src[2] * src[3], dst[2] * dst[3]) < CM_MIN_AREA_FRAC * H * W:
+            continue
+        if _iou(src, dst) > 0:                                     # self-similar pattern (e.g. a symmetric emblem)
+            continue
+        dy = float(np.median(c_in[:, 3] - c_in[:, 1]))
+        if abs(dy) <= 2 and max(src[3], dst[3]) < CM_TEXT_H:     # glyph repeats along a text line
+            continue
+        if max(dst[2], dst[3]) / max(min(dst[2], dst[3]), 1) > CM_MAX_ASPECT:
+            continue
+        score = (1.0 - math.exp(-(n_in - CM_MIN_MATCHES + 4) / 20.0)) * (n_in / len(c)) ** 0.5
+        regions.append(Region(dst, float(score), float(n_in), pair=src))
+        for x0, y0, x1, y1 in c_in:
+            cv2.line(heat, (int(x0), int(y0)), (int(x1), int(y1)), 255, 1)
+        for bx, by, bw, bh in (src, dst):
+            cv2.rectangle(heat, (bx, by), (bx + bw, by + bh), 160, 2)
+    regions.sort(key=lambda r: -r.score)
+    return MapResult("copy_move", heat, float(regions[0].score if regions else 0.0), regions)
+
+
 def _iou(a, b) -> float:
     iw = min(a[0] + a[2], b[0] + b[2]) - max(a[0], b[0])
     ih = min(a[1] + a[3], b[1] + b[3]) - max(a[1], b[1])
@@ -324,14 +403,21 @@ def _iou(a, b) -> float:
     return inter / (a[2] * a[3] + b[2] * b[3] - inter)
 
 
-FINDING_TYPE = {"ela": "ela_region", "noise": "noise_inconsistency", "grid": "jpeg_grid"}
+FINDING_TYPE = {"ela": "ela_region", "noise": "noise_inconsistency", "grid": "jpeg_grid", "copy_move": "copy_move"}
 
 
 # ---- file-level analysis ---------------------------------------------------------
+def _fmt(b) -> str:
+    return "x={}, y={}, w={}, h={}".format(*b) if b else "?"
+
+
 def _reason(method: str, r: Region, note: str) -> str:
     if method == "ela":
         base = (f"Error-level analysis: this region recompresses differently from comparable text/edges on the page "
                 f"(robust z={r.z:.1f}), which can indicate pasted or re-edited content.")
+    elif method == "copy_move":
+        base = (f"Copy-move: this region ({_fmt(r.bbox)}) duplicates another part of the same page ({_fmt(r.pair)}); "
+                f"{int(r.z)} matching keypoints agree on one shift/scale, which can indicate a cloned stamp or signature.")
     elif method == "grid":
         base = (f"JPEG grid/quantisation: this region carries an earlier JPEG compression lattice (different 8x8 grid "
                 f"offset and/or quality) than the rest of the file (cluster z={r.z:.1f}), which can indicate content pasted "
@@ -357,7 +443,7 @@ def analyse(file_id: int, conn=None, actor: str = "system", save_heatmaps: bool 
         store.clear_findings(conn, file_id, "B")
         for page_no, page_path in enumerate(intake.page_images(f), start=1):
             img = load_bgr(page_path)
-            for res in (ela(img, source_png=source_png), noise_residual(img), jpeg_grid(img, source_jpeg=not source_png)):
+            for res in (ela(img, source_png=source_png), noise_residual(img), jpeg_grid(img, source_jpeg=not source_png), copy_move(img)):
                 ref = ""
                 if save_heatmaps:
                     out_dir.mkdir(exist_ok=True)
@@ -370,6 +456,12 @@ def analyse(file_id: int, conn=None, actor: str = "system", save_heatmaps: bool 
                                   round(r.score, 4), _reason(res.name, r, res.note), page_no, r.bbox, ref)
                     fnd.finding_id = store.add_finding(conn, fnd)
                     findings.append(fnd)
+                    if r.pair:  # copy-move: the source box is its own (linked) finding
+                        src = Finding(file_id, "B", "copy_move_source", round(r.score, 4),
+                                      f"Copy-move source of the region at {_fmt(r.bbox)} (finding {fnd.finding_id}). "
+                                      + _reason(res.name, r, res.note), page_no, r.pair, ref)
+                        src.finding_id = store.add_finding(conn, src)
+                        findings.append(src)
         score = max(method_scores, default=0.0)
         store.log_custody(conn, file_id, "analyse", actor,
                           json.dumps({"module": "B", "score": round(score, 4), "findings": len(findings)}))

@@ -115,7 +115,7 @@ def test_analyse_image_stores_findings_and_heatmaps(env):
     assert fd.module == "B" and fd.page == 1 and fd.bbox and fd.reason and fd.type in ("ela_region", "noise_inconsistency")
     assert any(iou(s.bbox, PATCH) > 0.3 for s in stored)
     hm = intake.file_path(f).with_name(intake.file_path(f).name + ".heatmaps")
-    assert {p.name for p in hm.glob("*.png")} == {"ela_p001.png", "noise_p001.png", "grid_p001.png"}
+    assert {p.name for p in hm.glob("*.png")} == {"ela_p001.png", "noise_p001.png", "grid_p001.png", "copy_move_p001.png"}
     assert cv2.imread(str(hm / "noise_p001.png"), cv2.IMREAD_UNCHANGED).dtype == np.uint8
     assert intake.verify_hash(f.file_id, conn=conn)                       # working copy untouched
     assert store.get_custody_log(conn, f.file_id)[-1]["action"] == "analyse"
@@ -144,7 +144,7 @@ def test_analyse_pdf_runs_per_page(env):
     f = intake.ingest(cid, [pdf], "o", conn=conn, workspace=tmp / "ws")[0]
     res = tamper.analyse(f.file_id, conn=conn)
     hm = intake.file_path(f).with_name(intake.file_path(f).name + ".heatmaps")
-    assert {p.name for p in hm.glob("*.png")} == {f"{m}_p00{i}.png" for m in ("ela", "noise", "grid") for i in (1, 2)}
+    assert {p.name for p in hm.glob("*.png")} == {f"{m}_p00{i}.png" for m in ("ela", "noise", "grid", "copy_move") for i in (1, 2)}
     assert all(x.page in (1, 2) for x in res.findings)
     assert 0.0 <= res.score <= 1.0
 
@@ -192,3 +192,69 @@ def test_flat_colour_bars_are_ignored_by_noise_detector():
     bar = tamper.Region((0, 16, 400, 80), 0.9, 18.0)
     paper = tamper.Region((100, 160, 96, 80), 0.9, 18.0)
     assert tamper._drop_banner_regions([bar, paper], banner) == [paper]
+
+
+# ---- copy-move -------------------------------------------------------------------------
+def stamp_page(seed=0):
+    rng = np.random.default_rng(seed)
+    img = np.full((480, 640, 3), 250, np.uint8)
+    for i in range(5):
+        cv2.putText(img, f"Line {i} of an ordinary certificate text {rng.integers(1000, 9999)}", (30, 40 + 30 * i),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.6, (40, 40, 40), 1, cv2.LINE_AA)
+    c = (480, 360)                                   # a textured round stamp
+    cv2.circle(img, c, 70, (40, 30, 170), 5)
+    cv2.circle(img, c, 55, (40, 30, 170), 2)
+    pts = np.array([[c[0] + 40 * np.cos(a) * (1 if k % 2 == 0 else 0.45), c[1] + 40 * np.sin(a) * (1 if k % 2 == 0 else 0.45)]
+                    for k, a in enumerate(np.linspace(-np.pi / 2, 1.5 * np.pi, 11)[:-1])], np.int32)
+    cv2.fillPoly(img, [pts], (40, 30, 170))
+    cv2.putText(img, "VERIFIED", (c[0] - 52, c[1] + 62), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (40, 30, 170), 2, cv2.LINE_AA)
+    noise = rng.normal(0, 3, img.shape)
+    return np.clip(img + noise, 0, 255).astype(np.uint8)
+
+
+def test_copy_move_detects_cloned_stamp():
+    img = stamp_page()
+    src = (400, 280, 160, 160)
+    dst = (130, 250)
+    out = img.copy()
+    out[dst[1]:dst[1] + 160, dst[0]:dst[0] + 160] = img[src[1]:src[1] + 160, src[0]:src[0] + 160]
+    out = jpeg(out, 90)
+    r = tamper.copy_move(out)
+    assert r.regions and r.score > 0.3
+    reg = r.regions[0]
+    boxes = [reg.bbox, reg.pair]
+    assert max(iou(b, (dst[0], dst[1], 160, 160)) for b in boxes) > 0.3      # clone found...
+    assert max(iou(b, src) for b in boxes) > 0.3                              # ...linked to its source
+    assert r.heatmap.dtype == np.uint8 and r.heatmap.max() == 255             # match lines drawn
+
+
+def test_copy_move_ignores_repeated_identical_text_lines():
+    img = np.full((480, 640, 3), 250, np.uint8)
+    for i in range(10):  # the same line repeated, plus repeated rupee-style amounts on one line
+        cv2.putText(img, "Amount: Rs 5,000  Rs 5,000  Rs 5,000", (30, 40 + 40 * i), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (30, 30, 30), 2, cv2.LINE_AA)
+    r = tamper.copy_move(jpeg(img, 90))
+    assert r.regions == [] and r.score == 0.0
+
+
+def test_copy_move_on_clean_page_and_symmetric_emblem():
+    assert tamper.copy_move(jpeg(stamp_page(1), 90)).regions == []
+    emb = cv2.imread("refs/emblem_04.png")  # 8-fold symmetric lotus: self-similar by design
+    page = np.full((600, 600, 3), 250, np.uint8)
+    page[150:406, 150:406] = emb
+    assert tamper.copy_move(page).regions == []
+
+
+def test_analyse_stores_linked_copy_move_findings(env):
+    conn, cid, tmp = env
+    img = stamp_page()
+    img[250:410, 130:290] = img[280:440, 400:560]
+    src_path = tmp / "cm.jpg"
+    cv2.imwrite(str(src_path), img, [cv2.IMWRITE_JPEG_QUALITY, 92])
+    f = intake.ingest(cid, [src_path], "o", conn=conn, workspace=tmp / "ws")[0]
+    tamper.analyse(f.file_id, conn=conn)
+    tgt = store.list_findings(conn, f.file_id, module="B")
+    types = {x.type for x in tgt}
+    assert {"copy_move", "copy_move_source"} <= types
+    t = next(x for x in tgt if x.type == "copy_move")
+    s = next(x for x in tgt if x.type == "copy_move_source")
+    assert t.bbox != s.bbox and str(t.finding_id) in s.reason and "duplicates another part" in t.reason
