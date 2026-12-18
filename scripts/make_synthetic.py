@@ -24,6 +24,7 @@ import numpy as np
 import pymupdf  # noqa: F401  (used only for the sanity check at the end)
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 from pypdf import PdfReader, PdfWriter
+from pypdf.generic import NameObject, StreamObject
 from reportlab.pdfgen import canvas as rl_canvas
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -649,7 +650,11 @@ def edit_pdf_incremental(path: Path, old: str, new: str, producer: str | None, m
     needle = ("(" + old + ")").encode("latin-1")
     if needle not in data:
         raise RuntimeError(f"{old!r} not found in content stream of {path.name}")
-    obj.set_data(data.replace(needle, ("(" + new + ")").encode("latin-1")))
+    # a NEW content stream referenced from the page: modifying the old stream in place is not written by an
+    # incremental save, which would leave the visible text unchanged
+    stream = StreamObject()
+    stream.set_data(data.replace(needle, ("(" + new + ")").encode("latin-1")))
+    page[NameObject("/Contents")] = w._add_object(stream)
     meta = {"/ModDate": pdf_date(modified)}
     if producer:
         meta["/Producer"] = producer
@@ -863,9 +868,11 @@ def main(seed: int) -> None:
         else:
             new = alter_digits(d["date"], rng)
         edit_pdf_incremental(OUT / f, val, new, producers[i], modified)
+        new_vis = new
         add(f, 1, "pdf_incremental", [pdf_bbox(d["pos"][lab])], "pdf",
             f"{what} edited via incremental update; bbox in PDF points, top-left origin; producer={producers[i]}; "
             f"created={created:%Y-%m-%d}; ModDate={modified:%Y-%m-%d}")
+        recs[-1]["_new"] = new_vis
     # ---- 2 deliberately subtle forgeries (expected misses)
     rng = R("subtle", 0)
     img, boxes = make_upi(rng, "en", ["utr"], subtle=True)
@@ -894,7 +901,7 @@ def main(seed: int) -> None:
 
     recs.sort(key=lambda r: r["file"])
     with LABELS.open("w", newline="", encoding="utf-8") as fh:
-        w = csv.DictWriter(fh, fieldnames=["file", "is_tampered", "tamper_type", "bbox", "split", "kind", "notes"])
+        w = csv.DictWriter(fh, fieldnames=["file", "is_tampered", "tamper_type", "bbox", "split", "kind", "notes"], extrasaction="ignore")
         w.writeheader()
         w.writerows(recs)
 
@@ -907,6 +914,9 @@ def main(seed: int) -> None:
             assert len(PdfReader(str(p)).pages) == 1 and pymupdf.open(str(p)).page_count == 1
             eofs = p.read_bytes().count(b"%%EOF")
             assert (eofs >= 2) == (r["tamper_type"] == "pdf_incremental"), (r["file"], eofs)
+            if r["tamper_type"] == "pdf_incremental":
+                txt = pymupdf.open(str(p))[0].get_text()
+                assert r["_new"] in txt, (r["file"], "edit not visible")
             meta = PdfReader(str(p)).metadata
             c, m = meta.creation_date, meta.modification_date
             assert c and m and 2025 <= c.year <= 2026 and m >= c, (r["file"], c, m)
