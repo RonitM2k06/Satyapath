@@ -30,7 +30,7 @@ CREATE TABLE IF NOT EXISTS custody_log (
 CREATE TABLE IF NOT EXISTS findings (
     finding_id   INTEGER PRIMARY KEY AUTOINCREMENT,
     file_id      INTEGER NOT NULL REFERENCES files(file_id) ON DELETE CASCADE,
-    page         INTEGER NOT NULL DEFAULT 0,
+    page         INTEGER NOT NULL DEFAULT 1,
     module       TEXT NOT NULL CHECK (module IN ('A','B','C','D')),
     type         TEXT NOT NULL,
     score        REAL NOT NULL CHECK (score >= 0 AND score <= 1),
@@ -62,7 +62,7 @@ CREATE TABLE IF NOT EXISTS reviews (
 CREATE TABLE IF NOT EXISTS entities (
     entity_id INTEGER PRIMARY KEY AUTOINCREMENT,
     file_id   INTEGER NOT NULL REFERENCES files(file_id) ON DELETE CASCADE,
-    page      INTEGER NOT NULL DEFAULT 0,
+    page      INTEGER NOT NULL DEFAULT 1,
     kind      TEXT NOT NULL CHECK (kind IN ('UPI','IFSC','phone','amount','date','txn','account')),
     value     TEXT NOT NULL,
     bbox_x    INTEGER,

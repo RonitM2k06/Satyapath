@@ -102,3 +102,14 @@ def test_cascade_delete_and_persistence(tmp_path):
     c2 = store.connect(p)  # reopening must not fail (schema is idempotent)
     assert store.list_cases(c2) == []
     c2.close()
+
+
+def test_page_defaults_are_one_based(conn, file_id):
+    assert Finding(file_id, "B", "ela", 0.1).page == 1
+    fid = store.add_finding(conn, Finding(file_id, "B", "ela", 0.1))
+    assert store.get_finding(conn, fid).page == 1
+    # the SQL default (used if a row is inserted without a page) matches too
+    conn.execute("INSERT INTO findings (file_id, module, type, score) VALUES (?, 'A', 'logo', 0.2)", (file_id,))
+    conn.execute("INSERT INTO entities (file_id, kind, value) VALUES (?, 'UPI', 'x@upi')", (file_id,))
+    assert conn.execute("SELECT MIN(page) FROM findings").fetchone()[0] == 1
+    assert store.list_entities(conn, file_id)[0]["page"] == 1

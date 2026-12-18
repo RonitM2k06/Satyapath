@@ -34,7 +34,7 @@ class Finding:
     type: str
     score: float           # 0-1
     reason: str = ""
-    page: int = 0
+    page: int = 1
     bbox: Optional[BBox] = None   # x, y, w, h
     evidence_ref: str = ""
     finding_id: Optional[int] = None

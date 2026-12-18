@@ -165,7 +165,7 @@ def list_reviews(conn, finding_id: int) -> list[Review]:
 
 
 # ---- entities --------------------------------------------------------------
-def add_entity(conn, file_id: int, kind: str, value: str, page: int = 0, bbox=None) -> int:
+def add_entity(conn, file_id: int, kind: str, value: str, page: int = 1, bbox=None) -> int:
     x, y, w, h = bbox if bbox else (None, None, None, None)
     cur = conn.execute(
         "INSERT INTO entities (file_id, page, kind, value, bbox_x, bbox_y, bbox_w, bbox_h) VALUES (?,?,?,?,?,?,?,?)",
