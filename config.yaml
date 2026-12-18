@@ -1,5 +1,6 @@
 paths:
   db: data/satyapath.db
+  workspace: workspace   # per-case working copies and PDF page images (gitignored)
   cases_dir: data/cases
   refs_dir: refs
   refs_index: refs/refs.json
