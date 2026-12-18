@@ -15,6 +15,8 @@ import json
 import math
 import random
 import sys
+from collections import Counter
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import cv2
@@ -59,17 +61,47 @@ def jpeg_rt(img: Image.Image, q: int) -> Image.Image:
     return Image.open(buf).convert("RGB")
 
 
-def save_jpeg(img: Image.Image, path: Path, q: int, software: str | None = None) -> None:
-    kw = {}
-    if software:
-        ex = Image.Exif()
-        ex[0x0131] = software            # Software
-        ex[0x0132] = "2026:12:01 21:14:09"  # DateTime (modified)
-        try:
-            ex.get_ifd(0x8769)[0x9003] = "2026:11:28 10:02:11"  # DateTimeOriginal (earlier -> mismatch)
-        except Exception:
-            pass
-        kw["exif"] = ex
+PHONES = [("samsung", "SM-S911B"), ("Xiaomi", "2201123G"), ("Apple", "iPhone 14"), ("OnePlus", "CPH2449"),
+          ("Google", "Pixel 7"), ("vivo", "V2250")]
+BENIGN_SW = ["Android", "MIUI Screenshot", "Snipping Tool"]
+EDITORS = ["Adobe Photoshop 25.0", "Canva", "PicsArt", "Snapseed 2.19", "Adobe Photoshop 24.5", "GIMP 2.10.34"]
+EXIF_FMT = "%Y:%m:%d %H:%M:%S"
+
+
+def rand_dt(rng, start=datetime(2026, 1, 3, 7, 0), days=320):
+    return start + timedelta(days=rng.randint(0, days), minutes=rng.randint(0, 900), seconds=rng.randint(0, 59))
+
+
+def build_exif(spec: dict) -> Image.Exif:
+    """spec keys: make, model, software, dt_orig, dt_mod (EXIF date strings)."""
+    ex = Image.Exif()
+    if "make" in spec:
+        ex[0x010F], ex[0x0110] = spec["make"], spec["model"]
+    if "software" in spec:
+        ex[0x0131] = spec["software"]
+    if "dt_mod" in spec:
+        ex[0x0132] = spec["dt_mod"]
+    if "dt_orig" in spec:
+        sub = ex.get_ifd(0x8769)
+        sub[0x9003] = sub[0x9004] = spec["dt_orig"]
+    return ex
+
+
+def describe_exif(spec: dict | None) -> str:
+    if not spec:
+        return "none"
+    parts = []
+    if "make" in spec:
+        parts.append(f"camera={spec['make']} {spec['model']}")
+    if "software" in spec:
+        parts.append(f"software={spec['software']}")
+    if "dt_orig" in spec and "dt_mod" in spec:
+        parts.append("dates=consistent" if spec["dt_orig"] == spec["dt_mod"] else "dates=MISMATCH(orig<modified)")
+    return " ".join(parts)
+
+
+def save_jpeg(img: Image.Image, path: Path, q: int, exif: dict | None = None) -> None:
+    kw = {"exif": build_exif(exif)} if exif else {}
     img.convert("RGB").save(path, "JPEG", quality=q, **kw)
 
 
@@ -506,11 +538,22 @@ def make_copy_move(rng, what):
 PDF_W, PDF_H = 595, 842
 
 
-def make_pdf(path: Path, rng, kind: str):
+def pdf_date(dt: datetime) -> str:
+    return dt.strftime("D:%Y%m%d%H%M%S") + "+05'30'"
+
+
+def rand_pdf_dt(rng) -> datetime:
+    return datetime(2025, 1, 5, 8, 0) + timedelta(days=rng.randint(0, 600), minutes=rng.randint(0, 600))
+
+
+def make_pdf(path: Path, rng, kind: str, created: datetime, modified: datetime | None = None):
     amount = rng.choice([1500, 4200, 12500, 18000, 36500, 72000])
     payee = rng.choice(NAMES)
-    date = f"{rng.randint(1, 28):02d}/{rng.randint(1, 12):02d}/2026"
+    date = created.strftime("%d/%m/%Y")
     c = rl_canvas.Canvas(str(path), pagesize=(PDF_W, PDF_H), pageCompression=0, invariant=1)
+    # reportlab formats the Info dict's CreationDate then ModDate through this callback (verified in main()).
+    stamps = iter([pdf_date(created), pdf_date(modified or created)] * 4)
+    c.setDateFormatter(lambda *_: next(stamps))
     c.setTitle(f"Synthetic {kind}")
     c.setAuthor("Synthetic Issuer")
     c.setFont("Helvetica-Bold", 20)
@@ -541,7 +584,7 @@ def pdf_bbox(pos_entry, size=12):
     return (x, PDF_H - y - size, int(stringWidth(val, "Helvetica-Bold", size)) + 1, size + 3)
 
 
-def edit_pdf_incremental(path: Path, old: str, new: str, producer: str | None, rng) -> None:
+def edit_pdf_incremental(path: Path, old: str, new: str, producer: str | None, modified: datetime) -> None:
     """Edit a text string in the page stream and append the change as an incremental update."""
     w = PdfWriter(str(path), incremental=True)
     page = w.pages[0]
@@ -551,7 +594,7 @@ def edit_pdf_incremental(path: Path, old: str, new: str, producer: str | None, r
     if needle not in data:
         raise RuntimeError(f"{old!r} not found in content stream of {path.name}")
     obj.set_data(data.replace(needle, ("(" + new + ")").encode("latin-1")))
-    meta = {"/ModDate": f"D:2026{rng.randint(10, 12)}{rng.randint(10, 28)}1{rng.randint(0, 9)}{rng.randint(10, 59)}00+05'30'"}
+    meta = {"/ModDate": pdf_date(modified)}
     if producer:
         meta["/Producer"] = producer
     w.add_metadata(meta)
@@ -580,7 +623,45 @@ def main(seed: int) -> None:
         recs.append(dict(file=file, is_tampered=int(tampered), tamper_type=ttype, bbox=fmt_boxes(boxes) if boxes else "",
                          kind=kind, notes=notes))
 
-    softwares = ["Adobe Photoshop 25.0", "Canva", None, "PicsArt", None, "Snapseed 2.19", None, "Adobe Photoshop 24.5"]
+    # ---- metadata plan (deterministic; exact fractions so Module C is not trivially perfect)
+    def sample_set(n, k, tag):
+        return set(random.Random(f"{seed}-plan-{tag}").sample(range(n), k))
+
+    N_GEN, N_SHOT, N_TAM, N_PDF = 25, 15, 23, 5  # genuine rasters, genuine screenshots, tampered rasters (non-subtle), genuine PDFs
+    gen_phone = sample_set(N_GEN, round(N_GEN * 0.5), "gen_phone")      # ~50% of genuine images: phone EXIF
+    gen_soft = sample_set(N_SHOT, round(N_SHOT * 0.2), "gen_soft")      # ~20% of genuine screenshots: benign Software tag
+    tam_strip = sample_set(N_TAM, round(N_TAM * 0.4), "tam_strip")      # ~40% of tampered images: EXIF stripped
+    pdf_resave = sample_set(N_PDF, 2, "pdf_resave")                     # 2 of 5 genuine PDFs: legit re-save (ModDate > CreationDate)
+    cnt = dict(gen=0, shot=0, tam=0, kept=0)
+
+    def genuine_exif(rng, screenshot):
+        i, cnt["gen"] = cnt["gen"], cnt["gen"] + 1
+        spec = {}
+        if i in gen_phone:
+            make, model = rng.choice(PHONES)
+            dt = rand_dt(rng).strftime(EXIF_FMT)
+            spec.update(make=make, model=model, dt_orig=dt, dt_mod=dt)
+        if screenshot:
+            j, cnt["shot"] = cnt["shot"], cnt["shot"] + 1
+            if j in gen_soft:
+                spec["software"] = rng.choice(BENIGN_SW)
+                spec.setdefault("dt_mod", rand_dt(rng).strftime(EXIF_FMT))
+        return spec or None
+
+    def tampered_exif(rng):
+        i, cnt["tam"] = cnt["tam"], cnt["tam"] + 1
+        if i in tam_strip:
+            return None
+        k, cnt["kept"] = cnt["kept"], cnt["kept"] + 1
+        orig = rand_dt(rng)
+        spec = {"software": rng.choice(EDITORS), "dt_orig": orig.strftime(EXIF_FMT),
+                "dt_mod": (orig + timedelta(days=rng.randint(1, 20), minutes=rng.randint(5, 600))).strftime(EXIF_FMT)}
+        if k % 3 == 0:  # original phone tags survived the edit
+            spec["make"], spec["model"] = rng.choice(PHONES)
+        return spec
+
+    def tex(spec):  # note text for a tampered image
+        return "exif=" + ("stripped" if spec is None else describe_exif(spec))
 
     # ---- genuine
     for i in range(8):  # UPI screenshots (2 Hindi)
@@ -588,26 +669,33 @@ def main(seed: int) -> None:
         lang = "hi" if i in (2, 6) else "en"
         img, _ = draw_upi(rng, lang)
         f = name("upi", "genuine")
-        save_jpeg(jpeg_rt(img, 92), OUT / f, rng.choice([88, 90, 92, 94]))
-        add(f, 0, "none", None, "upi", f"genuine UPI screenshot lang={lang}")
+        q = rng.choice([88, 90, 92, 94])
+        sp = genuine_exif(rng, True)
+        save_jpeg(jpeg_rt(img, 92), OUT / f, q, sp)
+        add(f, 0, "none", None, "upi", f"genuine UPI screenshot lang={lang}; exif={describe_exif(sp)}")
     for i in range(4):  # chats (1 Hindi)
         rng = R("chat_g", i)
         lang = "hi" if i == 3 else "en"
         img, _ = draw_chat(rng, lang)
         f = name("chat", "genuine")
-        save_jpeg(jpeg_rt(img, 92), OUT / f, rng.choice([88, 90, 92]))
-        add(f, 0, "none", None, "chat", f"genuine chat lang={lang}")
+        q = rng.choice([88, 90, 92])
+        sp = genuine_exif(rng, True)
+        save_jpeg(jpeg_rt(img, 92), OUT / f, q, sp)
+        add(f, 0, "none", None, "chat", f"genuine chat lang={lang}; exif={describe_exif(sp)}")
     for i in range(5):  # notices (1 Hindi)
         rng = R("notice_g", i)
         lang = "hi" if i == 4 else "en"
         f = name("notice", "genuine")
-        save_jpeg(jpeg_rt(draw_notice(rng, i, lang), 92), OUT / f, rng.choice([90, 92]))
-        add(f, 0, "none", None, "notice", f"genuine notice issuer={i} lang={lang}")
+        q = rng.choice([90, 92])
+        sp = genuine_exif(rng, False)
+        save_jpeg(jpeg_rt(draw_notice(rng, i, lang), 92), OUT / f, q, sp)
+        add(f, 0, "none", None, "notice", f"genuine notice issuer={i} lang={lang}; exif={describe_exif(sp)}")
     for i in range(3):  # stamped certificates
         rng = R("cert_g", i)
         f = name("cert", "genuine")
-        save_jpeg(jpeg_rt(draw_cert(rng), 92), OUT / f, 90)
-        add(f, 0, "none", None, "cert", "genuine stamped certificate (one stamp)")
+        sp = genuine_exif(rng, False)
+        save_jpeg(jpeg_rt(draw_cert(rng), 92), OUT / f, 90, sp)
+        add(f, 0, "none", None, "cert", f"genuine stamped certificate (one stamp); exif={describe_exif(sp)}")
     for i in range(5):  # genuine, re-saved at low JPEG quality (false-alarm test)
         rng = R("lowq", i)
         src = ["upi", "upi", "chat", "notice", "cert"][i]
@@ -618,13 +706,18 @@ def main(seed: int) -> None:
         if i % 2 == 1:  # also downscaled, like a forwarded copy
             img = img.resize((int(img.width * .85), int(img.height * .85)), Image.LANCZOS)
         f = name(src, "lowq")
-        save_jpeg(img, OUT / f, q)
-        add(f, 0, "none", None, src, f"genuine re-saved at JPEG q={q}" + (" and downscaled" if i % 2 else ""))
-    for i in range(5):  # PDFs
+        sp = genuine_exif(rng, src in ("upi", "chat"))
+        save_jpeg(img, OUT / f, q, sp)
+        add(f, 0, "none", None, src,
+            f"genuine re-saved at JPEG q={q}" + (" and downscaled" if i % 2 else "") + f"; exif={describe_exif(sp)}")
+    for i in range(5):  # PDFs (2 are legitimately re-saved later: ModDate > CreationDate)
         rng = R("pdf_g", i)
+        created = rand_pdf_dt(rng)
+        modified = created + timedelta(days=rng.randint(2, 45), minutes=rng.randint(5, 600)) if i in pdf_resave else None
         f = name("pdf", "genuine", "pdf")
-        make_pdf(OUT / f, rng, ["receipt", "invoice", "notice", "receipt", "invoice"][i])
-        add(f, 0, "none", None, "pdf", "genuine reportlab PDF")
+        make_pdf(OUT / f, rng, ["receipt", "invoice", "notice", "receipt", "invoice"][i], created, modified)
+        add(f, 0, "none", None, "pdf", f"genuine reportlab PDF; created={created:%Y-%m-%d}"
+            + (f"; legit re-save ModDate={modified:%Y-%m-%d}" if modified else "; ModDate=CreationDate"))
 
     # ---- tampered
     upi_edits = [["amount"], ["amount"], ["payee"], ["payee"], ["utr"], ["amount", "utr"], ["amount", "payee"], ["utr", "date"]]
@@ -633,35 +726,45 @@ def main(seed: int) -> None:
         lang = "hi" if i == 3 else "en"
         img, boxes = make_upi(rng, lang, ed)
         f = name("upi", "edit")
-        save_jpeg(img, OUT / f, rng.choice([85, 88, 90]), softwares[i])
-        add(f, 1, "upi_edit", boxes, "upi", f"edited {'+'.join(ed)} lang={lang}; software={softwares[i]}")
+        q = rng.choice([85, 88, 90])
+        sp = tampered_exif(rng)
+        save_jpeg(img, OUT / f, q, sp)
+        add(f, 1, "upi_edit", boxes, "upi", f"edited {'+'.join(ed)} lang={lang}; {tex(sp)}")
     for i, mode in enumerate(["text", "text", "time", "time"]):
         rng = R("chat_t", i)
         lang = "hi" if i == 1 else "en"
         img, boxes = make_chat(rng, lang, mode)
         f = name("chat", "edit")
-        save_jpeg(img, OUT / f, rng.choice([85, 88, 90]), softwares[i + 1])
-        add(f, 1, "chat_edit", boxes, "chat", f"altered message {mode} lang={lang}")
+        q = rng.choice([85, 88, 90])
+        sp = tampered_exif(rng)
+        save_jpeg(img, OUT / f, q, sp)
+        add(f, 1, "chat_edit", boxes, "chat", f"altered message {mode} lang={lang}; {tex(sp)}")
     for i in range(6):
         rng = R("notice_t", i)
         how = "swap" if i < 3 else "recolour"
         lang = "hi" if i == 2 else "en"
         img, boxes = make_notice_tampered(rng, i + 2 if i + 2 < 8 else 0, lang, how)
         f = name("notice", "swap" if how == "swap" else "recolour")
-        save_jpeg(img, OUT / f, rng.choice([85, 88, 90]), softwares[i])
-        add(f, 1, "emblem_swap" if how == "swap" else "emblem_recolour", boxes, "notice", f"emblem {how}; lang={lang}")
+        q = rng.choice([85, 88, 90])
+        sp = tampered_exif(rng)
+        save_jpeg(img, OUT / f, q, sp)
+        add(f, 1, "emblem_swap" if how == "swap" else "emblem_recolour", boxes, "notice", f"emblem {how}; lang={lang}; {tex(sp)}")
     for i, what in enumerate(["stamp", "stamp", "stamp", "signature", "signature"]):
         rng = R("cm", i)
         img, boxes, src = make_copy_move(rng, what)
         f = name("cert", "copymove")
-        save_jpeg(img, OUT / f, rng.choice([88, 90, 92]))
-        add(f, 1, "copy_move", boxes, "cert", f"cloned {what}; source bbox={' '.join(map(str, src))}")
+        q = rng.choice([88, 90, 92])
+        sp = tampered_exif(rng)
+        save_jpeg(img, OUT / f, q, sp)
+        add(f, 1, "copy_move", boxes, "cert", f"cloned {what}; source bbox={' '.join(map(str, src))}; {tex(sp)}")
     pdf_jobs = [("amount", "Amount"), ("amount", "Amount"), ("amount", "Amount"), ("payee", "Payee"), ("date", "Date")]
     producers = ["Adobe Acrobat Pro 24.1", None, "Microsoft Word", None, "iLovePDF"]
     for i, (what, lab) in enumerate(pdf_jobs):
         rng = R("pdf_t", i)
+        created = rand_pdf_dt(rng)
+        modified = created + timedelta(days=rng.randint(3, 60), minutes=rng.randint(5, 600))
         f = name("pdf", "incremental", "pdf")
-        d = make_pdf(OUT / f, rng, ["receipt", "invoice", "notice", "receipt", "invoice"][i])
+        d = make_pdf(OUT / f, rng, ["receipt", "invoice", "notice", "receipt", "invoice"][i], created)
         x, y, val = d["pos"][lab]
         if what == "amount":
             new = f"Rs. {indian(d['amount'] * rng.choice([2, 5, 10]))}.00"
@@ -669,9 +772,10 @@ def main(seed: int) -> None:
             new = rng.choice([n for n in NAMES if n != d["payee"]])
         else:
             new = alter_digits(d["date"], rng)
-        edit_pdf_incremental(OUT / f, val, new, producers[i], rng)
+        edit_pdf_incremental(OUT / f, val, new, producers[i], modified)
         add(f, 1, "pdf_incremental", [pdf_bbox(d["pos"][lab])], "pdf",
-            f"{what} edited via incremental update; bbox in PDF points, top-left origin; producer={producers[i]}")
+            f"{what} edited via incremental update; bbox in PDF points, top-left origin; producer={producers[i]}; "
+            f"created={created:%Y-%m-%d}; ModDate={modified:%Y-%m-%d}")
     # ---- 2 deliberately subtle forgeries (expected misses)
     rng = R("subtle", 0)
     img, boxes = make_upi(rng, "en", ["utr"], subtle=True)
@@ -683,6 +787,7 @@ def main(seed: int) -> None:
     f = name("chat", "subtle")
     save_jpeg(img, OUT / f, 92)
     add(f, 1, "subtle", boxes, "chat", "EXPECTED MISS: message digit changed, same font and JPEG level, no EXIF")
+    assert (cnt["gen"], cnt["shot"], cnt["tam"]) == (N_GEN, N_SHOT, N_TAM), cnt  # plan sizes match what was generated
 
     # ---- stratified 50/50 split (by is_tampered + tamper_type + kind)
     srng = random.Random(f"{seed}-split")
@@ -703,20 +808,33 @@ def main(seed: int) -> None:
         w.writeheader()
         w.writerows(recs)
 
-    # ---- sanity: everything opens, incremental PDFs really have 2+ %%EOF
+    # ---- sanity: everything opens, incremental PDFs have 2+ %%EOF, metadata plan was honoured
+    stats = Counter()
     for r in recs:
         p = OUT / r["file"]
+        g = "tampered" if r["is_tampered"] else "genuine"
         if r["file"].endswith(".pdf"):
             assert len(PdfReader(str(p)).pages) == 1 and pymupdf.open(str(p)).page_count == 1
             eofs = p.read_bytes().count(b"%%EOF")
             assert (eofs >= 2) == (r["tamper_type"] == "pdf_incremental"), (r["file"], eofs)
+            meta = PdfReader(str(p)).metadata
+            c, m = meta.creation_date, meta.modification_date
+            assert c and m and 2025 <= c.year <= 2026 and m >= c, (r["file"], c, m)
+            stats[g, "pdf"] += 1
+            stats[g, "pdf ModDate > CreationDate"] += m > c
         else:
-            Image.open(p).verify()
-    report(recs)
+            with Image.open(p) as im:
+                ex = im.getexif()
+                im.verify()
+            stats[g, "image"] += 1
+            stats[g, "image with any EXIF"] += bool(ex)
+            stats[g, "image with camera Make/Model"] += bool(ex.get(0x010F))
+            stats[g, "image with Software tag"] += bool(ex.get(0x0131))
+            stats[g, "image EXIF stripped (none)"] += not ex
+    report(recs, stats)
 
 
-def report(recs):
-    from collections import Counter
+def report(recs, stats=None):
     print(f"{len(recs)} files -> {OUT}\n\nBy type (is_tampered / tamper_type / kind):")
     c = Counter((r["is_tampered"], r["tamper_type"], r["kind"]) for r in recs)
     for k in sorted(c):
@@ -728,6 +846,11 @@ def report(recs):
     c3 = Counter((r["split"], r["is_tampered"]) for r in recs)
     print(f"\nSplit totals: tune={c3[('tune', 0)] + c3[('tune', 1)]} (genuine {c3[('tune', 0)]}, tampered {c3[('tune', 1)]}) | "
           f"test={c3[('test', 0)] + c3[('test', 1)]} (genuine {c3[('test', 0)]}, tampered {c3[('test', 1)]})")
+    if stats:
+        print("\nMetadata as written to disk:")
+        for g in ("genuine", "tampered"):
+            for k in sorted({k for gg, k in stats if gg == g}):
+                print(f"  {g:<9} {k:<32} {stats[g, k]}")
 
 
 if __name__ == "__main__":

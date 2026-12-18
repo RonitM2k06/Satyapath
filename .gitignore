@@ -8,5 +8,4 @@ workspace/
 *.pth
 *.onnx
 .pytest_cache/
-data/synthetic/
 eval/*.png

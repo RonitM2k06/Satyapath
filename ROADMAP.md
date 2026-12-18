@@ -119,6 +119,7 @@ All demo data is **synthetic**. No real case material anywhere (guideline requir
 - **Module D: text**
   - [ ] Tesseract OCR (eng + hin) with word boxes and confidence
   - [ ] Regex entities: amount, date, UPI ID, IFSC, phone, UTR/txn ID, account no.
+    - Tesseract reads the rupee sign ₹ as "=" (seen on the synthetic UPI screenshots), so amount patterns must accept `₹`, `=`, `Rs`, `Rs.` and `INR`
   - [ ] Rules: invalid IFSC format, impossible dates, amount words ≠ digits, UTR length/format, known scam phrases
   - [ ] Low-OCR-confidence regions flagged as "uncertain", not as fraud
   - [ ] Cross-file linking: the same UPI ID, phone number or account across files
