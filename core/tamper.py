@@ -1,4 +1,4 @@
-"""Module B: tamper detection (ELA, noise residual; copy-move comes later).
+"""Module B: tamper detection (ELA, noise residual, JPEG lattice/grid; copy-move comes later).
 
 Both detectors work on uint8 BGR images (OpenCV) and return a MapResult: a uint8 heatmap, a 0-1 score and
 bounding-box regions. Raw ELA / noise energy is dominated by text and edges, so each block's signal is
@@ -35,6 +35,19 @@ NOISE_SIDE = -1        # 0: flag both directions, -1: only blocks that are smoot
 Z_THRESH = {"ela": 6.0, "noise": 8.0}
 Z_SCALE = {"ela": 6.0, "noise": 6.0}   # z above threshold at which a region's score reaches ~0.63
 PNG_PRESAVE_QUALITY = 95
+FLAT_STD = 1.5          # block gray std below this = uniform colour
+BANNER_DIST = 30        # ...and colour farther than this from the page's dominant colour = a bar/banner, not paper
+BANNER_FRAC = 0.4       # a noise region whose box is >= this fraction banner blocks is dropped (header bars, rules)
+# JPEG lattice / grid search (double-quantisation traces at a shifted 8x8 grid)
+GRID_QS = tuple(range(50, 90, 5))   # earlier-compression qualities tried (standard IJG luminance tables)
+GRID_NCO = 15                       # first AC coefficients in zig-zag order used per block
+GRID_MIN_BIG = 4                    # a block needs this many coefficients with |c/Q| >= 1 to be informative
+GRID_Z = 2.0                        # per-block z (vs uniform rounding error) to count as "conforming"
+GRID_OWN_FRAC = 0.3                 # a lattice that fits >30% of blocks is the file's own: ignored
+GRID_MIN_BLOCKS = 8                 # smallest cluster of conforming blocks
+GRID_MIN_MEANZ = 3.3
+GRID_MIN_FILL = 0.35                # cluster blocks / bounding-box blocks: rejects lines along edges
+GRID_E0, GRID_ES = 7.0, 8.0         # cluster statistic sum(z)/sqrt(n): score reaches ~0.63 at E0 + ES
 
 
 @dataclass
@@ -68,8 +81,12 @@ def _jpeg_roundtrip(img: np.ndarray, quality: int) -> np.ndarray:
 
 # ---- block statistics ---------------------------------------------------------
 def _block_mean(a: np.ndarray, B: int = BLOCK) -> np.ndarray:
+    """Mean over exact BxB blocks (the ragged bottom/right edge is ignored), so block (i, j) = pixels [i*B, j*B]."""
     h, w = a.shape
-    return cv2.resize(a, (max(w // B, 1), max(h // B, 1)), interpolation=cv2.INTER_AREA)
+    h2, w2 = max(h // B, 1) * B, max(w // B, 1) * B
+    if h < B or w < B:
+        return np.array([[a.mean()]], np.float32)
+    return a[:h2, :w2].reshape(h2 // B, B, w2 // B, B).mean(axis=(1, 3), dtype=np.float32)
 
 
 def _gradient(gray: np.ndarray) -> np.ndarray:
@@ -141,6 +158,34 @@ def _heatmap(z: np.ndarray, mask: np.ndarray, shape: tuple[int, int], kind: str)
     return cv2.resize(small.astype(np.uint8), (shape[1], shape[0]), interpolation=cv2.INTER_LINEAR)
 
 
+def _banner_blocks(img: np.ndarray) -> np.ndarray:
+    """Block mask: uniform-colour blocks whose colour is not the page's dominant (paper) colour, e.g. header bars."""
+    f = img.astype(np.float32)
+    small = np.stack([_block_mean(f[..., c]) for c in range(3)], axis=-1)
+    std = np.zeros(small.shape[:2], np.float32)
+    for c in range(3):  # per-channel block std; flat = every channel uniform
+        ch = f[..., c]
+        std = np.maximum(std, np.sqrt(np.maximum(_block_mean(ch * ch) - _block_mean(ch) ** 2, 0)))
+    flat = std < FLAT_STD
+    q = (small // 16).astype(np.int32)                       # dominant colour = mode of coarsely quantised colours
+    key = q[..., 0] * 256 + q[..., 1] * 16 + q[..., 2]
+    dom = np.bincount(key.ravel()).argmax()
+    dom_col = np.array([dom // 256, (dom // 16) % 16, dom % 16]) * 16 + 8
+    far = np.abs(small.astype(np.int32) - dom_col).sum(axis=2) > BANNER_DIST
+    return flat & far
+
+
+def _drop_banner_regions(regions: list[Region], banner: np.ndarray) -> list[Region]:
+    keep = []
+    for r in regions:
+        x, y, w, h = r.bbox
+        sub = banner[y // BLOCK:(y + h + BLOCK - 1) // BLOCK, x // BLOCK:(x + w + BLOCK - 1) // BLOCK]
+        if sub.size and sub.mean() >= BANNER_FRAC:
+            continue
+        keep.append(r)
+    return keep
+
+
 def _finish(name: str, kind: str, signal: np.ndarray, gray: np.ndarray, note: str = "") -> MapResult:
     z, mask = _norm_z(signal, gray)
     regions = _regions(z, mask, kind, gray.shape)
@@ -166,8 +211,120 @@ def noise_residual(img: np.ndarray) -> MapResult:
     res = gray.astype(np.float32) - cv2.medianBlur(gray, NOISE_MEDIAN).astype(np.float32)
     var = _block_mean(res * res) - _block_mean(res) ** 2          # block variance of the residual
     z, mask = _norm_z(np.maximum(var, 0), gray, blocked=True)
-    regions = _regions(z, mask, "noise", gray.shape, NOISE_SIDE)
+    regions = _drop_banner_regions(_regions(z, mask, "noise", gray.shape, NOISE_SIDE), _banner_blocks(img))
     return MapResult("noise", _heatmap(z, mask, gray.shape, "noise"), float(regions[0].score if regions else 0.0), regions)
+
+
+# ---- JPEG lattice / grid (double quantisation at a shifted 8x8 grid) ---------------------------------
+_IJG_LUMA = np.array([16, 11, 10, 16, 24, 40, 51, 61, 12, 12, 14, 19, 26, 58, 60, 55, 14, 13, 16, 24, 40, 57, 69, 56,
+                      14, 17, 22, 29, 51, 87, 80, 62, 18, 22, 37, 56, 68, 109, 103, 77, 24, 35, 55, 64, 81, 104, 113, 92,
+                      49, 64, 78, 87, 103, 121, 120, 101, 72, 92, 95, 98, 112, 100, 103, 99], np.float32).reshape(8, 8)
+
+
+def _zigzag(n: int) -> list[tuple[int, int]]:
+    order = sorted(((u, v) for u in range(8) for v in range(8)), key=lambda t: (t[0] + t[1], t[1] if (t[0] + t[1]) % 2 else t[0]))
+    return order[1:n + 1]  # skip DC
+
+
+_ZZ = _zigzag(GRID_NCO)
+_ZZ_U, _ZZ_V = np.array([u for u, _ in _ZZ]), np.array([v for _, v in _ZZ])
+_DCT_M = np.array([[(math.sqrt(1 / 8) if k == 0 else math.sqrt(2 / 8)) * math.cos((2 * n + 1) * k * math.pi / 16)
+                    for n in range(8)] for k in range(8)], np.float32)
+
+
+def _qtable(q: int) -> np.ndarray:
+    s = 5000 / q if q < 50 else 200 - 2 * q
+    return np.clip(np.floor((_IJG_LUMA * s + 50) / 100), 1, 255)
+
+
+def jpeg_grid(img: np.ndarray, source_jpeg: bool = True) -> MapResult:
+    """Find regions that carry an earlier JPEG quantisation lattice at a different 8x8 grid offset and/or quality
+    (the trace of content pasted in from another JPEG, even when the whole file was saved again at a higher quality).
+    For every grid offset (64) and earlier quality (GRID_QS) each block's DCT coefficients are tested for closeness to
+    multiples of that quality's quantiser; clusters of conforming blocks that are not the file's own lattice are regions.
+    Meaningless for PNGs / rendered pages, which have no JPEG history: returns an empty result with a note."""
+    H, W = img.shape[:2]
+    heat = np.zeros((H, W), np.uint8)
+    if not source_jpeg:
+        return MapResult("grid", heat, 0.0, [], "Not a JPEG: no quantisation history to analyse.")
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY).astype(np.float32) - 128.0
+    cands: list[tuple[float, int, int, int, int, float]] = []   # (E, x, y, w, h, meanz)
+    bz = np.zeros((H // 8, W // 8), np.float32)
+    for oy in range(8):
+        for ox in range(8):
+            nby, nbx = (H - oy) // 8, (W - ox) // 8
+            if nby < 2 or nbx < 2:
+                continue
+            blk = gray[oy:oy + nby * 8, ox:ox + nbx * 8].reshape(nby, 8, nbx, 8).transpose(0, 2, 1, 3)
+            coef = (_DCT_M @ blk @ _DCT_M.T)[..., _ZZ_U, _ZZ_V]           # (nby, nbx, GRID_NCO)
+            for q in GRID_QS:
+                r = coef / _qtable(q)[_ZZ_U, _ZZ_V]
+                big = np.abs(r) >= 1.0
+                cnt = big.sum(-1)
+                valid = cnt >= GRID_MIN_BIG
+                if valid.sum() < MIN_TEXTURED:
+                    continue
+                err = (np.abs(r - np.round(r)) * big).sum(-1) / np.maximum(cnt, 1)
+                z = np.where(valid, (0.25 - err) * np.sqrt(cnt) / 0.1443, 0.0)
+                conf = z > GRID_Z
+                if conf.sum() / valid.sum() > GRID_OWN_FRAC:               # the file's own lattice
+                    continue
+                if conf.sum() < GRID_MIN_BLOCKS:
+                    continue
+                n, lab = cv2.connectedComponents(conf.astype(np.uint8), connectivity=8)
+                for c in range(1, n):
+                    ys, xs = np.nonzero(lab == c)
+                    if len(xs) < GRID_MIN_BLOCKS:
+                        continue
+                    zz = z[ys, xs]
+                    nbw, nbh = int(xs.max()) - int(xs.min()) + 1, int(ys.max()) - int(ys.min()) + 1
+                    if zz.mean() < GRID_MIN_MEANZ or min(nbw, nbh) < 2 or len(xs) / (nbw * nbh) < GRID_MIN_FILL:
+                        continue
+                    cands.append((float(zz.sum() / math.sqrt(len(xs))), ox + int(xs.min()) * 8, oy + int(ys.min()) * 8,
+                                  (int(xs.max()) - int(xs.min()) + 1) * 8, (int(ys.max()) - int(ys.min()) + 1) * 8, float(zz.mean())))
+                    by, bx = (np.clip((ys * 8 + oy) // 8, 0, bz.shape[0] - 1), np.clip((xs * 8 + ox) // 8, 0, bz.shape[1] - 1))
+                    bz[by, bx] = np.maximum(bz[by, bx], zz)
+    cands.sort(reverse=True)
+    regions: list[Region] = []
+    for E, x, y, w, h, mz in cands:                        # greedy: strongest first, drop heavy overlaps
+        if any(_iou((x, y, w, h), r.bbox) > 0.3 for r in regions):
+            continue
+        regions.append(Region((x, y, w, h), float(1.0 - math.exp(-max(E - GRID_E0, 0.0) / GRID_ES)), mz))
+    regions = _merge_regions([r for r in regions if r.score > 0], MERGE_PX)
+    heat = cv2.resize(np.clip(bz / 6.0, 0, 1) * 255, (W, H), interpolation=cv2.INTER_NEAREST).astype(np.uint8)
+    return MapResult("grid", heat, float(regions[0].score if regions else 0.0), regions)
+
+
+def _merge_regions(regions: list[Region], gap: int) -> list[Region]:
+    """Merge regions whose boxes are closer than `gap`; the merged region keeps the best score."""
+    regs = [[r.bbox[0], r.bbox[1], r.bbox[0] + r.bbox[2], r.bbox[1] + r.bbox[3], r.score, r.z] for r in regions]
+    changed = True
+    while changed:
+        changed = False
+        for i in range(len(regs)):
+            for j in range(i + 1, len(regs)):
+                a, b = regs[i], regs[j]
+                if a[0] - gap <= b[2] and b[0] - gap <= a[2] and a[1] - gap <= b[3] and b[1] - gap <= a[3]:
+                    regs[i] = [min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3]), max(a[4], b[4]), max(a[5], b[5])]
+                    del regs[j]
+                    changed = True
+                    break
+            if changed:
+                break
+    out = [Region((x0, y0, x1 - x0, y1 - y0), sc, z) for x0, y0, x1, y1, sc, z in regs]
+    return sorted(out, key=lambda r: -r.score)
+
+
+def _iou(a, b) -> float:
+    iw = min(a[0] + a[2], b[0] + b[2]) - max(a[0], b[0])
+    ih = min(a[1] + a[3], b[1] + b[3]) - max(a[1], b[1])
+    if iw <= 0 or ih <= 0:
+        return 0.0
+    inter = iw * ih
+    return inter / (a[2] * a[3] + b[2] * b[3] - inter)
+
+
+FINDING_TYPE = {"ela": "ela_region", "noise": "noise_inconsistency", "grid": "jpeg_grid"}
 
 
 # ---- file-level analysis ---------------------------------------------------------
@@ -175,6 +332,10 @@ def _reason(method: str, r: Region, note: str) -> str:
     if method == "ela":
         base = (f"Error-level analysis: this region recompresses differently from comparable text/edges on the page "
                 f"(robust z={r.z:.1f}), which can indicate pasted or re-edited content.")
+    elif method == "grid":
+        base = (f"JPEG grid/quantisation: this region carries an earlier JPEG compression lattice (different 8x8 grid "
+                f"offset and/or quality) than the rest of the file (cluster z={r.z:.1f}), which can indicate content pasted "
+                f"from another JPEG.")
     else:
         base = (f"Noise residual: local noise texture here is inconsistent with the rest of the page "
                 f"(robust z={r.z:.1f}), which can indicate content from a different source.")
@@ -196,7 +357,7 @@ def analyse(file_id: int, conn=None, actor: str = "system", save_heatmaps: bool 
         store.clear_findings(conn, file_id, "B")
         for page_no, page_path in enumerate(intake.page_images(f), start=1):
             img = load_bgr(page_path)
-            for res in (ela(img, source_png=source_png), noise_residual(img)):
+            for res in (ela(img, source_png=source_png), noise_residual(img), jpeg_grid(img, source_jpeg=not source_png)):
                 ref = ""
                 if save_heatmaps:
                     out_dir.mkdir(exist_ok=True)
@@ -205,7 +366,7 @@ def analyse(file_id: int, conn=None, actor: str = "system", save_heatmaps: bool 
                     ref = intake._store_path(hp)
                 method_scores.append(res.score)
                 for r in res.regions:
-                    fnd = Finding(file_id, "B", "ela_region" if res.name == "ela" else "noise_inconsistency",
+                    fnd = Finding(file_id, "B", FINDING_TYPE[res.name],
                                   round(r.score, 4), _reason(res.name, r, res.note), page_no, r.bbox, ref)
                     fnd.finding_id = store.add_finding(conn, fnd)
                     findings.append(fnd)

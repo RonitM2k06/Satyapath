@@ -168,16 +168,45 @@ def union_box(b1, b2, pad, size):
     return x0, y0, x1, y1
 
 
-def patch_text(img, xy, anchor, old, new, f_old, f_new, bg, fill, q, blur, pad=5):
-    """Paste a freshly drawn text patch (own JPEG history, optional blur) over the old text."""
+def render_text_layer(size, xy, anchor, text, font, fill, bg, render):
+    """Draw text on a bg-coloured layer. 'plain' = same engine as the base; 'ss' = 3x supersampled (no hinting,
+    softer); 'aliased' = 1-bit rendering then a light blur. The base text always uses 'plain'."""
+    w, h = size
+    if render == "ss":
+        k = 3
+        big = Image.new("RGB", (w * k, h * k), bg)
+        ImageDraw.Draw(big).text((xy[0] * k, xy[1] * k), text, font=font.font_variant(size=font.size * k), fill=fill, anchor=anchor)
+        return big.resize((w, h), Image.LANCZOS)
+    layer = Image.new("RGB", size, bg)
+    dr = ImageDraw.Draw(layer)
+    if render == "aliased":
+        dr.fontmode = "1"
+    dr.text(xy, text, font=font, fill=fill, anchor=anchor)
+    return layer.filter(ImageFilter.GaussianBlur(0.4)) if render == "aliased" else layer
+
+
+def patch_text(img, xy, anchor, old, new, f_old, f_new, bg, fill, q, blur, pad=5, render="plain", scale=1.0, align=False):
+    """Replace text with a patch that has its own JPEG history (quality q). The patch is cropped from the image
+    itself so its surroundings stay identical; the new text is drawn on a separate layer (different rendering,
+    optionally rescaled before pasting). With align=True the patch box is snapped to the 8x8 JPEG grid."""
     d = ImageDraw.Draw(img)
     b1 = d.textbbox(xy, old, font=f_old, anchor=anchor)
     b2 = d.textbbox(xy, new, font=f_new, anchor=anchor)
-    x0, y0, x1, y1 = union_box(b1, b2, pad, img.size)
-    patch = Image.new("RGB", (x1 - x0, y1 - y0), bg)
-    ImageDraw.Draw(patch).text((xy[0] - x0, xy[1] - y0), new, font=f_new, fill=fill, anchor=anchor)
+    grow = int(0.12 * max(b2[2] - b2[0], b2[3] - b2[1])) if scale != 1.0 else 0
+    x0, y0, x1, y1 = union_box(b1, b2, pad + grow, img.size)
+    if align:
+        x0, y0 = x0 & ~7, y0 & ~7
+        x1, y1 = min((x1 + 7) & ~7, img.size[0]), min((y1 + 7) & ~7, img.size[1])
+    patch = img.crop((x0, y0, x1, y1))
+    ImageDraw.Draw(patch).rectangle([b1[0] - x0 - 2, b1[1] - y0 - 2, b1[2] - x0 + 2, b1[3] - y0 + 2], fill=bg)
+    lx0, ly0, lw, lh = b2[0] - 3, b2[1] - 3, b2[2] - b2[0] + 6, b2[3] - b2[1] + 6
+    layer = render_text_layer((lw, lh), (xy[0] - lx0, xy[1] - ly0), anchor, new, f_new, fill, bg, render)
     if blur:
-        patch = patch.filter(ImageFilter.GaussianBlur(blur))
+        layer = layer.filter(ImageFilter.GaussianBlur(blur))
+    if scale != 1.0:
+        layer = layer.resize((max(1, round(lw * scale)), max(1, round(lh * scale))), Image.BICUBIC)
+    cx, cy = lx0 - x0 + lw / 2, ly0 - y0 + lh / 2
+    patch.paste(layer, (round(cx - layer.width / 2), round(cy - layer.height / 2)))
     img.paste(jpeg_rt(patch, q), (x0, y0))
     return (x0, y0, x1 - x0, y1 - y0)
 
@@ -340,7 +369,14 @@ def new_value(field, spec, rng):
     raise ValueError(field)
 
 
-def make_upi(rng, lang, edits, subtle=False):
+def forge_kw(forge, subtle=False):
+    """patch_text keywords for a forgery plan entry (None / subtle -> identical rendering, no rescale, no snap)."""
+    if not forge or subtle:
+        return {}
+    return dict(render=forge["frng"].choice(["ss", "ss", "aliased"]), scale=forge["scale"], align=forge["align"])
+
+
+def make_upi(rng, lang, edits, subtle=False, forge=None):
     base, fields = draw_upi(rng, lang)
     base = jpeg_rt(base, 92)
     boxes = []
@@ -355,7 +391,8 @@ def make_upi(rng, lang, edits, subtle=False):
             fo = F(sp["fk"], sp["size"])
             fn = F(alt, sp["size"] + (1 if alt != "hi" else 0))
             q, blur = rng.choice([60, 65, 70, 75]), 0.35
-        boxes.append(patch_text(base, sp["xy"], sp["anchor"], sp["text"], new, fo, fn, sp["bg"], sp["fill"], q, blur))
+        boxes.append(patch_text(base, sp["xy"], sp["anchor"], sp["text"], new, fo, fn, sp["bg"], sp["fill"], q, blur,
+                                **forge_kw(forge, subtle)))
     return base, boxes
 
 
@@ -399,23 +436,26 @@ def draw_chat(rng, lang="en"):
     return img, lines
 
 
-def make_chat(rng, lang, mode, subtle=False):
+def make_chat(rng, lang, mode, subtle=False, forge=None):
     base, lines = draw_chat(rng, lang)
     base = jpeg_rt(base, 92)
+    if forge and mode == "text" and forge["scale"] > 1.0:   # a longer message would overflow its bubble
+        forge["scale"] = round(1.0 / forge["scale"], 3)
+    kw = forge_kw(forge, subtle)
     if mode == "time":
         ln = rng.choice(lines)
         fo = F("reg", 13)
         fn = fo if subtle else F("alt", 14)
         new = alter_digits(ln["time"], rng)
         box = patch_text(base, ln["tpos"], "rd", ln["time"], new, fo, fn, ln["bg"], (120, 130, 120),
-                         92 if subtle else rng.choice([60, 70]), 0 if subtle else 0.3, pad=3)
+                         92 if subtle else rng.choice([60, 70]), 0 if subtle else 0.3, pad=3, **kw)
     else:
         ln = rng.choice([l for l in lines if l["digits"]])
         fo = F(ln["fk"], 20)
         fn = fo if subtle else F("alt" if ln["fk"] == "reg" else "hi", 22 if ln["fk"] == "reg" else 19)
         new = alter_digits(ln["text"], rng)
         box = patch_text(base, ln["xy"], "la", ln["text"], new, fo, fn, ln["bg"], (20, 20, 20),
-                         92 if subtle else rng.choice([60, 65, 70]), 0 if subtle else 0.3)
+                         92 if subtle else rng.choice([60, 65, 70]), 0 if subtle else 0.3, **kw)
     return base, [box]
 
 
@@ -480,7 +520,7 @@ def draw_notice(rng, issuer_idx, lang="en"):
     return img
 
 
-def make_notice_tampered(rng, issuer_idx, lang, how):
+def make_notice_tampered(rng, issuer_idx, lang, how, forge=None):
     base = jpeg_rt(draw_notice(rng, issuer_idx, lang), 92)
     x, y, w, h = EMB_BOX
     orig = draw_emblem(issuer_idx, w)
@@ -488,12 +528,18 @@ def make_notice_tampered(rng, issuer_idx, lang, how):
         new = draw_emblem((issuer_idx + rng.randint(2, 6)) % 8, w - rng.choice([0, 2, 4]))
     else:
         new = recolour(orig, rng.choice([60, 90, 120, 180, 240]))
-    patch = Image.new("RGB", (w, h), (252, 252, 250))
-    off = (w - new.width) // 2
-    patch.paste(new, (off, off), new)
+    s_ = forge["scale"] if forge else 1.0
+    if s_ != 1.0:  # resampled before pasting: interpolation traces remain
+        new = new.resize((round(new.width * s_), round(new.height * s_)), Image.BICUBIC)
+    ex = max(0, (new.width - w + 1) // 2)
+    bx0, by0, bx1, by1 = x - ex, y - ex, x + w + ex, y + h + ex
+    if forge and forge["align"]:  # snap the patch to the 8x8 JPEG grid
+        bx0, by0, bx1, by1 = bx0 & ~7, by0 & ~7, (bx1 + 7) & ~7, (by1 + 7) & ~7
+    patch = Image.new("RGB", (bx1 - bx0, by1 - by0), (252, 252, 250))
+    patch.paste(new, ((patch.width - new.width) // 2, (patch.height - new.height) // 2), new)
     patch = jpeg_rt(patch.filter(ImageFilter.GaussianBlur(0.4)), rng.choice([60, 65, 70, 75]))
-    base.paste(patch, (x, y))
-    return base, [(x, y, w, h)]
+    base.paste(patch, (bx0, by0))
+    return base, [(bx0, by0, bx1 - bx0, by1 - by0)]
 
 
 # --------------------------------------------------------------------------- stamped certificate (copy-move)
@@ -523,15 +569,25 @@ def draw_cert(rng):
     return img
 
 
-def make_copy_move(rng, what):
+def make_copy_move(rng, what, forge=None):
     img = draw_cert(rng)
     src = STAMP_BOX if what == "stamp" else SIG_BOX
     x, y, w, h = src
-    arr = np.array(img)
     dx = rng.randint(335, 360) if what == "stamp" else rng.randint(330, 380)
     dy = rng.randint(335, 365) if what == "stamp" else rng.randint(325, 345)
-    arr[dy:dy + h, dx:dx + w] = arr[y:y + h, x:x + w]
-    return Image.fromarray(arr), [(dx, dy, w, h)], (x, y, w, h)
+    mode = forge["mode"] if forge else "resave"
+    if mode == "nosave":       # the page already carries a JPEG history; the clone keeps (or shifts) its 8x8 phase
+        img = jpeg_rt(img, 92)
+        if forge["align"]:
+            dx, dy = x - 8 * round((x - dx) / 8), y - 8 * round((y - dy) / 8)
+    arr = np.array(img)
+    region = arr[y:y + h, x:x + w]
+    s_ = forge["scale"] if mode == "resample" else 1.0
+    if s_ != 1.0:
+        region = cv2.resize(region, (round(w * s_), round(h * s_)), interpolation=cv2.INTER_CUBIC)
+    ph, pw = region.shape[:2]
+    arr[dy:dy + ph, dx:dx + pw] = region
+    return Image.fromarray(arr), [(dx, dy, pw, ph)], (x, y, w, h)
 
 
 # --------------------------------------------------------------------------- PDFs
@@ -660,6 +716,31 @@ def main(seed: int) -> None:
             spec["make"], spec["model"] = rng.choice(PHONES)
         return spec
 
+    # ---- forgery-method plan: ~40% no final re-save (alternating 8x8-aligned / offset patches),
+    #      ~30% patch resampled 0.9-1.1x then re-saved, ~30% single final re-save (hard). Separate RNG per file.
+    def plan_modes(group, n):
+        r = random.Random(f"{seed}-forgeplan-{group}")
+        modes = ["nosave"] * round(n * .4) + ["resample"] * round(n * .3)
+        modes += ["resave"] * (n - len(modes))
+        r.shuffle(modes)
+        out, k = [], 0
+        for m in modes:
+            if m == "nosave":
+                k += 1
+            out.append(dict(mode=m, align=(m == "nosave" and k % 2 == 0)))
+        return out
+
+    def forge_for(group, i, plan):
+        fr = R("forge", group, i)
+        fg = dict(plan[i], frng=fr)
+        fg["scale"] = round(fr.choice([fr.uniform(.90, .96), fr.uniform(1.04, 1.10)]), 3) if fg["mode"] == "resample" else 1.0
+        return fg
+
+    def fnote(fg):
+        return {"nosave": "forge=nosave-" + ("aligned8" if fg["align"] else "offset-grid") + " (patch at other JPEG quality, saved at same q92)",
+                "resample": f"forge=resample(x{fg['scale']:.2f})+final re-save",
+                "resave": "forge=resave (expected hard: one final re-save hides the history)"}[fg["mode"]]
+
     def tex(spec):  # note text for a tampered image
         return "exif=" + ("stripped" if spec is None else describe_exif(spec))
 
@@ -721,42 +802,51 @@ def main(seed: int) -> None:
 
     # ---- tampered
     upi_edits = [["amount"], ["amount"], ["payee"], ["payee"], ["utr"], ["amount", "utr"], ["amount", "payee"], ["utr", "date"]]
+    plan_upi = plan_modes("upi", len(upi_edits))
     for i, ed in enumerate(upi_edits):
         rng = R("upi_t", i)
         lang = "hi" if i == 3 else "en"
-        img, boxes = make_upi(rng, lang, ed)
+        fg = forge_for("upi", i, plan_upi)
+        img, boxes = make_upi(rng, lang, ed, forge=fg)
         f = name("upi", "edit")
-        q = rng.choice([85, 88, 90])
+        q = 92 if fg["mode"] == "nosave" else rng.choice([85, 88, 90])
         sp = tampered_exif(rng)
         save_jpeg(img, OUT / f, q, sp)
-        add(f, 1, "upi_edit", boxes, "upi", f"edited {'+'.join(ed)} lang={lang}; {tex(sp)}")
+        add(f, 1, "upi_edit", boxes, "upi", f"edited {'+'.join(ed)} lang={lang}; {fnote(fg)}; {tex(sp)}")
+    plan_chat = plan_modes("chat", 4)
     for i, mode in enumerate(["text", "text", "time", "time"]):
         rng = R("chat_t", i)
         lang = "hi" if i == 1 else "en"
-        img, boxes = make_chat(rng, lang, mode)
+        fg = forge_for("chat", i, plan_chat)
+        img, boxes = make_chat(rng, lang, mode, forge=fg)
         f = name("chat", "edit")
-        q = rng.choice([85, 88, 90])
+        q = 92 if fg["mode"] == "nosave" else rng.choice([85, 88, 90])
         sp = tampered_exif(rng)
         save_jpeg(img, OUT / f, q, sp)
-        add(f, 1, "chat_edit", boxes, "chat", f"altered message {mode} lang={lang}; {tex(sp)}")
+        add(f, 1, "chat_edit", boxes, "chat", f"altered message {mode} lang={lang}; {fnote(fg)}; {tex(sp)}")
+    plan_notice = plan_modes("notice", 6)
     for i in range(6):
         rng = R("notice_t", i)
         how = "swap" if i < 3 else "recolour"
         lang = "hi" if i == 2 else "en"
-        img, boxes = make_notice_tampered(rng, i + 2 if i + 2 < 8 else 0, lang, how)
+        fg = forge_for("notice", i, plan_notice)
+        img, boxes = make_notice_tampered(rng, i + 2 if i + 2 < 8 else 0, lang, how, forge=fg)
         f = name("notice", "swap" if how == "swap" else "recolour")
-        q = rng.choice([85, 88, 90])
+        q = 92 if fg["mode"] == "nosave" else rng.choice([85, 88, 90])
         sp = tampered_exif(rng)
         save_jpeg(img, OUT / f, q, sp)
-        add(f, 1, "emblem_swap" if how == "swap" else "emblem_recolour", boxes, "notice", f"emblem {how}; lang={lang}; {tex(sp)}")
+        add(f, 1, "emblem_swap" if how == "swap" else "emblem_recolour", boxes, "notice",
+            f"emblem {how}; lang={lang}; {fnote(fg)}; {tex(sp)}")
+    plan_cm = plan_modes("cm", 5)
     for i, what in enumerate(["stamp", "stamp", "stamp", "signature", "signature"]):
         rng = R("cm", i)
-        img, boxes, src = make_copy_move(rng, what)
+        fg = forge_for("cm", i, plan_cm)
+        img, boxes, src = make_copy_move(rng, what, forge=fg)
         f = name("cert", "copymove")
-        q = rng.choice([88, 90, 92])
+        q = 92 if fg["mode"] == "nosave" else rng.choice([88, 90, 92])
         sp = tampered_exif(rng)
         save_jpeg(img, OUT / f, q, sp)
-        add(f, 1, "copy_move", boxes, "cert", f"cloned {what}; source bbox={' '.join(map(str, src))}; {tex(sp)}")
+        add(f, 1, "copy_move", boxes, "cert", f"cloned {what}; source bbox={' '.join(map(str, src))}; {fnote(fg)}; {tex(sp)}")
     pdf_jobs = [("amount", "Amount"), ("amount", "Amount"), ("amount", "Amount"), ("payee", "Payee"), ("date", "Date")]
     producers = ["Adobe Acrobat Pro 24.1", None, "Microsoft Word", None, "iLovePDF"]
     for i, (what, lab) in enumerate(pdf_jobs):

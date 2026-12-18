@@ -115,7 +115,7 @@ def test_analyse_image_stores_findings_and_heatmaps(env):
     assert fd.module == "B" and fd.page == 1 and fd.bbox and fd.reason and fd.type in ("ela_region", "noise_inconsistency")
     assert any(iou(s.bbox, PATCH) > 0.3 for s in stored)
     hm = intake.file_path(f).with_name(intake.file_path(f).name + ".heatmaps")
-    assert {p.name for p in hm.glob("*.png")} == {"ela_p001.png", "noise_p001.png"}
+    assert {p.name for p in hm.glob("*.png")} == {"ela_p001.png", "noise_p001.png", "grid_p001.png"}
     assert cv2.imread(str(hm / "noise_p001.png"), cv2.IMREAD_UNCHANGED).dtype == np.uint8
     assert intake.verify_hash(f.file_id, conn=conn)                       # working copy untouched
     assert store.get_custody_log(conn, f.file_id)[-1]["action"] == "analyse"
@@ -144,6 +144,51 @@ def test_analyse_pdf_runs_per_page(env):
     f = intake.ingest(cid, [pdf], "o", conn=conn, workspace=tmp / "ws")[0]
     res = tamper.analyse(f.file_id, conn=conn)
     hm = intake.file_path(f).with_name(intake.file_path(f).name + ".heatmaps")
-    assert {p.name for p in hm.glob("*.png")} == {"ela_p001.png", "ela_p002.png", "noise_p001.png", "noise_p002.png"}
+    assert {p.name for p in hm.glob("*.png")} == {f"{m}_p00{i}.png" for m in ("ela", "noise", "grid") for i in (1, 2)}
     assert all(x.page in (1, 2) for x in res.findings)
     assert 0.0 <= res.score <= 1.0
+
+
+# ---- jpeg_grid and the flat-banner filter -------------------------------------------
+def jpeg(img, q):
+    ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, q])
+    return cv2.imdecode(buf, cv2.IMREAD_COLOR)
+
+
+def jpeg_with_foreign_patch(offset=(5, 3), patch_q=60, final_q=92):
+    """Page saved at q92; a patch compressed earlier at another quality is pasted at a non-multiple-of-8 position
+    and the whole file is saved again at the *same* quality (so every block is on the final lattice)."""
+    base = jpeg(textured_page(5), 92)
+    donor = jpeg(textured_page(6), patch_q)
+    x, y = 160 + offset[0], 112 + offset[1]
+    out = base.copy()
+    out[y:y + 80, x:x + 96] = donor[y:y + 80, x:x + 96]
+    return jpeg(out, final_q), (x, y, 96, 80)
+
+
+def test_jpeg_grid_finds_patch_with_other_quality_at_shifted_grid():
+    img, box = jpeg_with_foreign_patch()
+    r = tamper.jpeg_grid(img)
+    assert r.regions and r.score > 0.3
+    assert max(iou(reg.bbox, box) for reg in r.regions) > 0.1
+    assert r.heatmap.dtype == np.uint8 and r.heatmap.shape == img.shape[:2]
+
+
+def test_jpeg_grid_clean_jpeg_has_no_regions():
+    r = tamper.jpeg_grid(jpeg(textured_page(5), 92))
+    assert r.regions == [] and r.score == 0.0
+
+
+def test_jpeg_grid_skips_non_jpeg_sources():
+    r = tamper.jpeg_grid(textured_page(5), source_jpeg=False)
+    assert r.score == 0.0 and r.regions == [] and "Not a JPEG" in r.note
+
+
+def test_flat_colour_bars_are_ignored_by_noise_detector():
+    img = np.full((300, 400, 3), (236, 240, 244), np.uint8)       # paper
+    img[16:96, :] = (84, 94, 7)                                   # flat teal header bar (BGR)
+    banner = tamper._banner_blocks(img)
+    assert banner[1:6].all() and not banner[8:].any()             # bar rows flagged, paper not
+    bar = tamper.Region((0, 16, 400, 80), 0.9, 18.0)
+    paper = tamper.Region((100, 160, 96, 80), 0.9, 18.0)
+    assert tamper._drop_banner_regions([bar, paper], banner) == [paper]

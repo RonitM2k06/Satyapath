@@ -48,3 +48,13 @@ streamlit run app/Home.py   # UI (pages are placeholders for now)
 ## Layout
 `app/` Streamlit UI · `core/` analysis modules and models · `db/` SQLite schema and store · `refs/` verified reference emblems ·
 `data/` synthetic dataset and labels · `scripts/` generators · `eval/` metrics · `tests/` · `config.yaml` settings.
+
+## Module B (tamper) - what it can and cannot see
+Measured on the synthetic **tune** split with `python eval/eval_tamper.py` (see the commit history for numbers).
+- **JPEG grid/quantisation** finds pasted content that carries an earlier JPEG lattice (other quality and/or a shifted 8x8 grid),
+  even when the whole file was saved again at the same quality. It needs a JPEG; PNGs and rendered PDF pages are skipped.
+- **Noise residual** finds patches that are smoother than the page; **ELA** finds regions with a different recent save history.
+- **Expected misses** (documented, not bugs): forgeries followed by a single final re-save at a lower quality hide their history from
+  all three detectors; resampled pastes and small text patches are mostly missed; PDF text edits leave no pixel trace (Module C's
+  incremental-update check covers them); the two `subtle` files are designed to be undetectable by forensics alone.
+- Genuine emblems/seals on notices can still look "unusual" to the noise detector; Module A (reference match) is the right tool there.

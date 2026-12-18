@@ -1,4 +1,4 @@
-"""Evaluate Module B (ELA + noise) on the TUNE split only.
+"""Evaluate Module B (ELA + noise + JPEG grid) on the TUNE split only.
 
 Prints mean/median score for genuine vs tampered per kind, and how many tampered files have at least one
 region overlapping the labelled bbox (IoU > 0.1). Usage: python eval/eval_tamper.py [--split tune]
@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import re
 import statistics as st
 import sys
 import tempfile
@@ -19,6 +20,7 @@ sys.path.insert(0, str(ROOT))
 from core import intake, tamper  # noqa: E402
 from db import store  # noqa: E402
 
+TYPES = ("ela_region", "noise_inconsistency", "jpeg_grid")
 PDF_SCALE = 200 / 72  # labels for PDFs are in points; page images are 200 dpi
 
 
@@ -53,41 +55,49 @@ def run(split: str = "tune", verbose: bool = False):
         for fd in mr.findings:
             by[fd.type] = max(by[fd.type], fd.score)
         boxes = parse_boxes(r["bbox"], r["file"].endswith(".pdf"))
-        hit = {t: any(iou(fd.bbox, b) > 0.1 for fd in mr.findings if fd.type == t for b in boxes)
-               for t in ("ela_region", "noise_inconsistency")}
-        hit["any"] = hit["ela_region"] or hit["noise_inconsistency"]
-        res.append(dict(r, score=mr.score, ela=by["ela_region"], noise=by["noise_inconsistency"], hit=hit,
-                        nreg=len(mr.findings)))
+        hit = {t: any(iou(fd.bbox, b) > 0.1 for fd in mr.findings if fd.type == t for b in boxes) for t in TYPES}
+        hit["any"] = any(hit[t] for t in TYPES)
+        m = re.search(r"forge=(nosave-aligned8|nosave-offset-grid|resample|resave)", r["notes"])
+        forge = m.group(1) if m else ("subtle" if r["tamper_type"] == "subtle" else r["tamper_type"] if r["tamper_type"] == "pdf_incremental" else "")
+        res.append(dict(r, score=mr.score, ela=by["ela_region"], noise=by["noise_inconsistency"], grid=by["jpeg_grid"], hit=hit,
+                        nreg=len(mr.findings), forge=forge))
         if verbose:
             print(f"{r['is_tampered']} {r['tamper_type']:<15} {r['file']:<26} B={mr.score:.2f} ela={by['ela_region']:.2f} "
-                  f"noise={by['noise_inconsistency']:.2f} regions={len(mr.findings)} hit={hit['any']}")
+                  f"noise={by['noise_inconsistency']:.2f} grid={by['jpeg_grid']:.2f} regions={len(mr.findings)} hit={hit['any']}")
     return res
 
 
 def summarise(res, split):
     def stats(v):
-        return f"{st.mean(v):.3f}/{st.median(v):.3f}" if v else "   -   "
+        return f"{st.mean(v):.2f}/{st.median(v):.2f}" if v else "  -  "
     print(f"\n=== Module B on the {split.upper()} split ({len(res)} files): score mean/median ===")
-    print(f"{'kind':<8}{'n_gen':>6}{'n_tam':>6}   {'genuine B':>13}{'tampered B':>13}   {'gen ELA':>13}{'tam ELA':>13}   {'gen noise':>13}{'tam noise':>13}")
+    print(f"{'kind':<7}{'gen':>4}{'tam':>4} | {'B gen':>10}{'B tam':>10} | {'ELA gen':>10}{'ELA tam':>10} | {'noise gen':>10}{'noise tam':>10} | {'grid gen':>10}{'grid tam':>10}")
     for kind in ["upi", "chat", "notice", "cert", "pdf", "ALL"]:
         g = [x for x in res if (kind == "ALL" or x["kind"] == kind) and not int(x["is_tampered"])]
         t = [x for x in res if (kind == "ALL" or x["kind"] == kind) and int(x["is_tampered"])]
-        print(f"{kind:<8}{len(g):>6}{len(t):>6}   {stats([x['score'] for x in g]):>13}{stats([x['score'] for x in t]):>13}   "
-              f"{stats([x['ela'] for x in g]):>13}{stats([x['ela'] for x in t]):>13}   "
-              f"{stats([x['noise'] for x in g]):>13}{stats([x['noise'] for x in t]):>13}")
-    print("\nTampered files with >=1 region overlapping the labelled bbox (IoU > 0.1):")
-    print(f"{'tamper_type':<17}{'n':>3}{'any':>6}{'ELA':>6}{'noise':>7}")
-    for tt in sorted({x["tamper_type"] for x in res if int(x["is_tampered"])}):
-        t = [x for x in res if x["tamper_type"] == tt]
-        print(f"{tt:<17}{len(t):>3}{sum(x['hit']['any'] for x in t):>6}{sum(x['hit']['ela_region'] for x in t):>6}"
-              f"{sum(x['hit']['noise_inconsistency'] for x in t):>7}")
-    t = [x for x in res if int(x["is_tampered"])]
-    print(f"{'ALL tampered':<17}{len(t):>3}{sum(x['hit']['any'] for x in t):>6}{sum(x['hit']['ela_region'] for x in t):>6}"
-          f"{sum(x['hit']['noise_inconsistency'] for x in t):>7}")
+        row = [stats([x[k] for x in g]) for k in ("score",)] + [stats([x[k] for x in t]) for k in ("score",)]
+        for k in ("ela", "noise", "grid"):
+            row += [stats([x[k] for x in g]), stats([x[k] for x in t])]
+        print(f"{kind:<7}{len(g):>4}{len(t):>4} | {row[0]:>10}{row[1]:>10} | {row[2]:>10}{row[3]:>10} | {row[4]:>10}{row[5]:>10} | {row[6]:>10}{row[7]:>10}")
+
+    def overlap_table(title, keyfn, keys):
+        print(f"\n{title} (tampered files with >=1 region overlapping the labelled bbox, IoU > 0.1):")
+        print(f"{'':<20}{'n':>3}{'any':>5}{'ELA':>5}{'noise':>6}{'grid':>5}")
+        for k in keys:
+            t = [x for x in res if int(x["is_tampered"]) and keyfn(x) == k]
+            if t:
+                print(f"{k:<20}{len(t):>3}{sum(x['hit']['any'] for x in t):>5}{sum(x['hit']['ela_region'] for x in t):>5}"
+                      f"{sum(x['hit']['noise_inconsistency'] for x in t):>6}{sum(x['hit']['jpeg_grid'] for x in t):>5}")
+    tam = [x for x in res if int(x["is_tampered"])]
+    overlap_table("By tamper type", lambda x: x["tamper_type"], sorted({x["tamper_type"] for x in tam}))
+    overlap_table("By forgery method", lambda x: x["forge"], ["nosave-aligned8", "nosave-offset-grid", "resample", "resave", "subtle", "pdf_incremental"])
+    print(f"{'ALL tampered':<20}{len(tam):>3}{sum(x['hit']['any'] for x in tam):>5}{sum(x['hit']['ela_region'] for x in tam):>5}"
+          f"{sum(x['hit']['noise_inconsistency'] for x in tam):>6}{sum(x['hit']['jpeg_grid'] for x in tam):>5}")
     g = [x for x in res if not int(x["is_tampered"])]
-    for thr in (0.3, 0.5):
-        print(f"genuine files with B score >= {thr}: {sum(x['score'] >= thr for x in g)}/{len(g)}   "
-              f"tampered with B score >= {thr}: {sum(x['score'] >= thr for x in t)}/{len(t)}")
+    print("\nFalse alarms on genuine files (any region of that detector) / files with B score >= 0.3, >= 0.5:")
+    print(f"  ELA {sum(x['ela'] > 0 for x in g)}/{len(g)}  noise {sum(x['noise'] > 0 for x in g)}/{len(g)}  grid {sum(x['grid'] > 0 for x in g)}/{len(g)}"
+          f"   | B>=0.3: genuine {sum(x['score'] >= .3 for x in g)}/{len(g)} vs tampered {sum(x['score'] >= .3 for x in tam)}/{len(tam)}"
+          f"   | B>=0.5: genuine {sum(x['score'] >= .5 for x in g)}/{len(g)} vs tampered {sum(x['score'] >= .5 for x in tam)}/{len(tam)}")
 
 
 if __name__ == "__main__":
