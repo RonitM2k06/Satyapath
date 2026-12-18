@@ -1,0 +1,17 @@
+# Python 3.11
+opencv-python
+numpy
+pillow
+pymupdf
+pypdf
+pyexiftool
+pytesseract
+streamlit
+reportlab
+pyyaml
+scikit-learn
+torch
+open_clip_torch
+ultralytics
+pandas
+pytest

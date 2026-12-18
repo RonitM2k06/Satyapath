@@ -1,0 +1,23 @@
+paths:
+  db: data/satyapath.db
+  cases_dir: data/cases
+  refs_dir: refs
+  refs_index: refs/refs.json
+  synthetic_dir: data/synthetic
+  labels: data/labels.csv
+  tesseract_cmd: C:/Program Files/Tesseract-OCR/tesseract.exe
+  exiftool_cmd: exiftool
+
+ocr_languages: eng+hin
+
+# Equal weights for now; tune on the "tune" split in Phase 4.
+fusion_weights:
+  A: 0.25   # template
+  B: 0.25   # tamper
+  C: 0.25   # metadata
+  D: 0.25   # text
+
+# Score is 0-100: below 40 Consistent, 40-70 Needs review, above 70 Strong signs of tampering.
+verdict_thresholds:
+  needs_review: 40
+  strong_tampering: 70

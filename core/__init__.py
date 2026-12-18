@@ -1,0 +1,1 @@
+"""Satyapath core package."""

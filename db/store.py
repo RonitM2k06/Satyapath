@@ -1,0 +1,189 @@
+"""SQLite access layer: plain functions, no ORM. Each takes an open connection."""
+from __future__ import annotations
+
+import json
+import sqlite3
+from pathlib import Path
+from typing import Optional
+
+from core.models import Case, EvidenceFile, FileResult, Finding, Review
+
+SCHEMA_PATH = Path(__file__).with_name("schema.sql")
+
+
+def connect(path: str | Path = ":memory:") -> sqlite3.Connection:
+    """Open a connection (rows as sqlite3.Row, FKs on) and ensure the schema exists."""
+    if str(path) != ":memory:":
+        Path(path).parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(path))
+    conn.row_factory = sqlite3.Row
+    init_db(conn)
+    return conn
+
+
+def init_db(conn: sqlite3.Connection) -> None:
+    conn.executescript(SCHEMA_PATH.read_text(encoding="utf-8"))
+    conn.commit()
+
+
+# ---- cases -----------------------------------------------------------------
+def create_case(conn, title: str, officer_name: str) -> int:
+    cur = conn.execute("INSERT INTO cases (title, officer_name) VALUES (?, ?)", (title, officer_name))
+    conn.commit()
+    return cur.lastrowid
+
+
+def _case(row) -> Case:
+    return Case(row["case_id"], row["title"], row["officer_name"], row["created_at"])
+
+
+def get_case(conn, case_id: int) -> Optional[Case]:
+    row = conn.execute("SELECT * FROM cases WHERE case_id = ?", (case_id,)).fetchone()
+    return _case(row) if row else None
+
+
+def list_cases(conn) -> list[Case]:
+    return [_case(r) for r in conn.execute("SELECT * FROM cases ORDER BY case_id DESC")]
+
+
+# ---- files -----------------------------------------------------------------
+def add_file(conn, f: EvidenceFile) -> int:
+    cur = conn.execute(
+        "INSERT INTO files (case_id, original_name, sha256, working_path, mime, pages) VALUES (?,?,?,?,?,?)",
+        (f.case_id, f.original_name, f.sha256, f.working_path, f.mime, f.pages),
+    )
+    conn.commit()
+    return cur.lastrowid
+
+
+def _file(row) -> EvidenceFile:
+    return EvidenceFile(row["file_id"], row["case_id"], row["original_name"], row["sha256"],
+                        row["working_path"], row["mime"], row["pages"], row["ingested_at"])
+
+
+def get_file(conn, file_id: int) -> Optional[EvidenceFile]:
+    row = conn.execute("SELECT * FROM files WHERE file_id = ?", (file_id,)).fetchone()
+    return _file(row) if row else None
+
+
+def list_files(conn, case_id: int) -> list[EvidenceFile]:
+    return [_file(r) for r in conn.execute("SELECT * FROM files WHERE case_id = ? ORDER BY file_id", (case_id,))]
+
+
+# ---- custody log -----------------------------------------------------------
+def log_custody(conn, file_id: int, action: str, actor: str, details: str = "") -> int:
+    cur = conn.execute(
+        "INSERT INTO custody_log (file_id, action, actor, details) VALUES (?,?,?,?)",
+        (file_id, action, actor, details),
+    )
+    conn.commit()
+    return cur.lastrowid
+
+
+def get_custody_log(conn, file_id: int) -> list[dict]:
+    rows = conn.execute("SELECT * FROM custody_log WHERE file_id = ? ORDER BY log_id", (file_id,))
+    return [dict(r) for r in rows]
+
+
+# ---- findings --------------------------------------------------------------
+def add_finding(conn, f: Finding) -> int:
+    x, y, w, h = f.bbox if f.bbox else (None, None, None, None)
+    cur = conn.execute(
+        "INSERT INTO findings (file_id, page, module, type, score, bbox_x, bbox_y, bbox_w, bbox_h, reason, evidence_ref)"
+        " VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+        (f.file_id, f.page, f.module, f.type, f.score, x, y, w, h, f.reason, f.evidence_ref),
+    )
+    conn.commit()
+    return cur.lastrowid
+
+
+def _finding(row) -> Finding:
+    bbox = None if row["bbox_x"] is None else (row["bbox_x"], row["bbox_y"], row["bbox_w"], row["bbox_h"])
+    return Finding(file_id=row["file_id"], module=row["module"], type=row["type"], score=row["score"],
+                   reason=row["reason"] or "", page=row["page"], bbox=bbox,
+                   evidence_ref=row["evidence_ref"] or "", finding_id=row["finding_id"])
+
+
+def get_finding(conn, finding_id: int) -> Optional[Finding]:
+    row = conn.execute("SELECT * FROM findings WHERE finding_id = ?", (finding_id,)).fetchone()
+    return _finding(row) if row else None
+
+
+def list_findings(conn, file_id: int, module: Optional[str] = None) -> list[Finding]:
+    sql, args = "SELECT * FROM findings WHERE file_id = ?", [file_id]
+    if module:
+        sql += " AND module = ?"
+        args.append(module)
+    return [_finding(r) for r in conn.execute(sql + " ORDER BY score DESC, finding_id", args)]
+
+
+def clear_findings(conn, file_id: int) -> None:
+    """Remove findings for a file (e.g. before re-analysis)."""
+    conn.execute("DELETE FROM findings WHERE file_id = ?", (file_id,))
+    conn.commit()
+
+
+# ---- results ---------------------------------------------------------------
+def save_result(conn, r: FileResult) -> None:
+    conn.execute(
+        "INSERT OR REPLACE INTO results (file_id, score, verdict, confidence, module_scores) VALUES (?,?,?,?,?)",
+        (r.file_id, r.score, r.verdict, r.confidence, json.dumps(r.module_scores)),
+    )
+    conn.commit()
+
+
+def get_result(conn, file_id: int) -> Optional[FileResult]:
+    row = conn.execute("SELECT * FROM results WHERE file_id = ?", (file_id,)).fetchone()
+    if not row:
+        return None
+    return FileResult(row["file_id"], row["score"], row["verdict"], row["confidence"] or "",
+                      json.loads(row["module_scores"] or "{}"), list_findings(conn, file_id))
+
+
+def list_results(conn, case_id: int) -> list[FileResult]:
+    """Results for a case sorted by score, worst first (triage order)."""
+    rows = conn.execute(
+        "SELECT r.file_id FROM results r JOIN files f ON f.file_id = r.file_id"
+        " WHERE f.case_id = ? ORDER BY r.score DESC", (case_id,))
+    return [get_result(conn, r["file_id"]) for r in rows]
+
+
+# ---- reviews ---------------------------------------------------------------
+def add_review(conn, r: Review) -> int:
+    cur = conn.execute(
+        "INSERT INTO reviews (finding_id, officer, decision, note) VALUES (?,?,?,?)",
+        (r.finding_id, r.officer, r.decision, r.note),
+    )
+    conn.commit()
+    return cur.lastrowid
+
+
+def list_reviews(conn, finding_id: int) -> list[Review]:
+    rows = conn.execute("SELECT * FROM reviews WHERE finding_id = ? ORDER BY review_id", (finding_id,))
+    return [Review(r["finding_id"], r["officer"], r["decision"], r["note"] or "", r["review_id"], r["timestamp"])
+            for r in rows]
+
+
+# ---- entities --------------------------------------------------------------
+def add_entity(conn, file_id: int, kind: str, value: str, page: int = 0, bbox=None) -> int:
+    x, y, w, h = bbox if bbox else (None, None, None, None)
+    cur = conn.execute(
+        "INSERT INTO entities (file_id, page, kind, value, bbox_x, bbox_y, bbox_w, bbox_h) VALUES (?,?,?,?,?,?,?,?)",
+        (file_id, page, kind, value, x, y, w, h),
+    )
+    conn.commit()
+    return cur.lastrowid
+
+
+def list_entities(conn, file_id: int) -> list[dict]:
+    return [dict(r) for r in conn.execute("SELECT * FROM entities WHERE file_id = ? ORDER BY entity_id", (file_id,))]
+
+
+def entity_links(conn, case_id: int) -> list[dict]:
+    """Entities (kind, value) that appear in 2+ files of the case, with the file ids."""
+    rows = conn.execute(
+        "SELECT e.kind, e.value, GROUP_CONCAT(DISTINCT e.file_id) AS file_ids, COUNT(DISTINCT e.file_id) AS n"
+        " FROM entities e JOIN files f ON f.file_id = e.file_id WHERE f.case_id = ?"
+        " GROUP BY e.kind, e.value HAVING n > 1 ORDER BY n DESC", (case_id,))
+    return [{"kind": r["kind"], "value": r["value"], "file_ids": [int(i) for i in r["file_ids"].split(",")]}
+            for r in rows]
