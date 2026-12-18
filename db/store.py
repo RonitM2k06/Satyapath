@@ -117,9 +117,12 @@ def list_findings(conn, file_id: int, module: Optional[str] = None) -> list[Find
     return [_finding(r) for r in conn.execute(sql + " ORDER BY score DESC, finding_id", args)]
 
 
-def clear_findings(conn, file_id: int) -> None:
-    """Remove findings for a file (e.g. before re-analysis)."""
-    conn.execute("DELETE FROM findings WHERE file_id = ?", (file_id,))
+def clear_findings(conn, file_id: int, module: Optional[str] = None) -> None:
+    """Remove findings for a file (e.g. before re-analysis); only one module's if `module` is given."""
+    if module:
+        conn.execute("DELETE FROM findings WHERE file_id = ? AND module = ?", (file_id, module))
+    else:
+        conn.execute("DELETE FROM findings WHERE file_id = ?", (file_id,))
     conn.commit()
 
 

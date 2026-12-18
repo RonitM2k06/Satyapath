@@ -1,0 +1,149 @@
+import cv2
+import numpy as np
+import pymupdf
+import pytest
+
+from core import intake, tamper
+from core.models import Finding
+from db import store
+
+
+def iou(a, b):
+    iw = min(a[0] + a[2], b[0] + b[2]) - max(a[0], b[0])
+    ih = min(a[1] + a[3], b[1] + b[3]) - max(a[1], b[1])
+    if iw <= 0 or ih <= 0:
+        return 0.0
+    return iw * ih / (a[2] * a[3] + b[2] * b[3] - iw * ih)
+
+
+def textured_page(seed=0, size=(400, 300), noise=10.0):
+    """Structured grey page (crossed gratings, so every block has edges) plus sensor-like noise."""
+    rng = np.random.default_rng(seed)
+    w, h = size
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    fx, fy = rng.uniform(4.0, 6.0), rng.uniform(5.0, 8.0)
+    img = 128 + 55 * np.sin(xx / fx) * np.cos(yy / fy) + 20 * np.sin((xx + yy) / 11.0)
+    if noise:
+        img = img + rng.normal(0, noise, img.shape)
+    return cv2.cvtColor(np.clip(img, 0, 255).astype(np.uint8), cv2.COLOR_GRAY2BGR)
+
+
+PATCH = (160, 112, 96, 80)  # x, y, w, h  (multiples of 16)
+
+
+def with_smooth_patch(img, seed=0):
+    """Paste the same strokes re-rendered without sensor noise (what a freshly drawn edit looks like)."""
+    x, y, w, h = PATCH
+    out = img.copy()
+    out[y:y + h, x:x + w] = textured_page(seed, noise=0)[y:y + h, x:x + w]  # same seed => same structure
+    return out
+
+
+def test_noise_detects_pasted_smooth_patch():
+    r = tamper.noise_residual(with_smooth_patch(textured_page()))
+    assert r.heatmap.dtype == np.uint8 and r.heatmap.shape == (300, 400)
+    assert r.regions and r.score > 0.3
+    assert max(iou(reg.bbox, PATCH) for reg in r.regions) > 0.3
+    assert r.heatmap[PATCH[1]:PATCH[1] + PATCH[3], PATCH[0]:PATCH[0] + PATCH[2]].mean() > r.heatmap.mean()
+
+
+def test_ela_detects_region_with_different_jpeg_history():
+    base = textured_page(1)
+    ok, buf = cv2.imencode(".jpg", base, [cv2.IMWRITE_JPEG_QUALITY, 70])
+    img = cv2.imdecode(buf, cv2.IMREAD_COLOR)           # whole page has a q70 history
+    x, y, w, h = PATCH
+    img[y:y + h, x:x + w] = textured_page(2)[y:y + h, x:x + w]   # pasted from a never-compressed source
+    r = tamper.ela(img, quality=90)
+    assert r.regions, "ELA should flag the region with a different compression history"
+    assert max(iou(reg.bbox, PATCH) for reg in r.regions) > 0.1 and r.score > 0.2
+
+
+@pytest.mark.parametrize("fn", [tamper.ela, tamper.noise_residual])
+def test_uniform_image_scores_low(fn):
+    flat = np.full((300, 400, 3), 180, np.uint8)
+    r = fn(flat)
+    assert r.score == 0.0 and r.regions == []
+    assert r.heatmap.dtype == np.uint8 and r.heatmap.max() == 0
+    noisy = np.clip(180 + np.random.default_rng(0).normal(0, 2, flat.shape), 0, 255).astype(np.uint8)
+    assert fn(noisy).score < 0.2
+
+
+def test_untouched_texture_has_no_regions():
+    r1, r2 = tamper.ela(textured_page(3)), tamper.noise_residual(textured_page(3))
+    assert r1.score < 0.2 and r2.score < 0.2
+
+
+def test_png_input_is_noted():
+    img = textured_page(4)
+    r = tamper.ela(img, source_png=True)
+    assert "PNG" in r.note and "recompressed once as JPEG" in r.note
+    assert tamper.ela(img).note == ""
+    assert r.heatmap.shape == img.shape[:2]
+
+
+def test_regions_merge_and_tiny_ones_dropped():
+    z = np.zeros((20, 30), np.float32)
+    mask = np.ones_like(z, bool)
+    z[4:7, 4:7] = -20          # 3x3 blocks
+    z[4:7, 8:11] = -20         # neighbour two blocks away -> merged (gap < MERGE_PX)
+    z[15, 25] = -20            # a single block -> dropped
+    regs = tamper._regions(z, mask, "noise", (320, 480), side=-1)
+    assert len(regs) == 1
+    x, y, w, h = regs[0].bbox
+    assert (x, y) == (4 * 16, 4 * 16) and w == 7 * 16 and h == 3 * 16
+
+
+# ---- analyse(file_id) with the DB -------------------------------------------------
+@pytest.fixture
+def env(tmp_path):
+    conn = store.connect(":memory:")
+    cid = store.create_case(conn, "c", "o")
+    yield conn, cid, tmp_path
+    conn.close()
+
+
+def test_analyse_image_stores_findings_and_heatmaps(env):
+    conn, cid, tmp = env
+    src = tmp / "edited.jpg"
+    cv2.imwrite(str(src), with_smooth_patch(textured_page()), [cv2.IMWRITE_JPEG_QUALITY, 92])
+    f = intake.ingest(cid, [src], "o", conn=conn, workspace=tmp / "ws")[0]
+    res = tamper.analyse(f.file_id, conn=conn, actor="tester")
+    assert res.module == "B" and res.score > 0.3 and res.findings
+    stored = store.list_findings(conn, f.file_id, module="B")
+    assert len(stored) == len(res.findings)
+    fd = stored[0]
+    assert fd.module == "B" and fd.page == 1 and fd.bbox and fd.reason and fd.type in ("ela_region", "noise_inconsistency")
+    assert any(iou(s.bbox, PATCH) > 0.3 for s in stored)
+    hm = intake.file_path(f).with_name(intake.file_path(f).name + ".heatmaps")
+    assert {p.name for p in hm.glob("*.png")} == {"ela_p001.png", "noise_p001.png"}
+    assert cv2.imread(str(hm / "noise_p001.png"), cv2.IMREAD_UNCHANGED).dtype == np.uint8
+    assert intake.verify_hash(f.file_id, conn=conn)                       # working copy untouched
+    assert store.get_custody_log(conn, f.file_id)[-1]["action"] == "analyse"
+    tamper.analyse(f.file_id, conn=conn)                                   # re-run replaces, not duplicates
+    assert len(store.list_findings(conn, f.file_id, module="B")) == len(stored)
+
+
+def test_analyse_keeps_other_modules_findings(env):
+    conn, cid, tmp = env
+    src = tmp / "a.jpg"
+    cv2.imwrite(str(src), textured_page(), [cv2.IMWRITE_JPEG_QUALITY, 92])
+    f = intake.ingest(cid, [src], "o", conn=conn, workspace=tmp / "ws")[0]
+    store.add_finding(conn, Finding(f.file_id, "C", "software_tag", 0.9, "Photoshop"))
+    tamper.analyse(f.file_id, conn=conn)
+    assert [x.module for x in store.list_findings(conn, f.file_id, module="C")] == ["C"]
+
+
+def test_analyse_pdf_runs_per_page(env):
+    conn, cid, tmp = env
+    pdf = tmp / "two.pdf"
+    doc = pymupdf.open()
+    for i in range(2):
+        pg = doc.new_page(width=300, height=300)
+        pg.insert_text((20, 50), f"page {i + 1}")
+    doc.save(str(pdf))
+    f = intake.ingest(cid, [pdf], "o", conn=conn, workspace=tmp / "ws")[0]
+    res = tamper.analyse(f.file_id, conn=conn)
+    hm = intake.file_path(f).with_name(intake.file_path(f).name + ".heatmaps")
+    assert {p.name for p in hm.glob("*.png")} == {"ela_p001.png", "ela_p002.png", "noise_p001.png", "noise_p002.png"}
+    assert all(x.page in (1, 2) for x in res.findings)
+    assert 0.0 <= res.score <= 1.0

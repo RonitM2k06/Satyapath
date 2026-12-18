@@ -113,3 +113,12 @@ def test_page_defaults_are_one_based(conn, file_id):
     conn.execute("INSERT INTO entities (file_id, kind, value) VALUES (?, 'UPI', 'x@upi')", (file_id,))
     assert conn.execute("SELECT MIN(page) FROM findings").fetchone()[0] == 1
     assert store.list_entities(conn, file_id)[0]["page"] == 1
+
+
+def test_clear_findings_by_module(conn, file_id):
+    store.add_finding(conn, Finding(file_id, "B", "ela_region", 0.5))
+    store.add_finding(conn, Finding(file_id, "C", "software_tag", 0.5))
+    store.clear_findings(conn, file_id, "B")
+    assert [f.module for f in store.list_findings(conn, file_id)] == ["C"]
+    store.clear_findings(conn, file_id)
+    assert store.list_findings(conn, file_id) == []
