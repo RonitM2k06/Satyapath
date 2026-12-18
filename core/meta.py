@@ -10,10 +10,7 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import re
-import shutil
-import sys
 from datetime import datetime
 from pathlib import Path
 from typing import Optional
@@ -21,7 +18,7 @@ from typing import Optional
 from pypdf import PdfReader
 
 from core import intake
-from core.config import load_config, resolve
+from core.config import find_binary, load_config, resolve
 from core.models import Finding, ModuleResult
 from db import store
 
@@ -39,29 +36,8 @@ DATE_GAP_S = 60
 
 # ---- ExifTool ------------------------------------------------------------------------
 def find_exiftool() -> Optional[str]:
-    """config paths.exiftool_cmd, then PATH, then (Windows) the persistent user/machine PATH from the registry
-    (a shell started before ExifTool was installed has a stale PATH)."""
-    cmd = load_config()["paths"].get("exiftool_cmd") or "exiftool"
-    if Path(cmd).is_file():
-        return str(Path(cmd))
-    found = shutil.which(cmd) or shutil.which("exiftool")
-    if found:
-        return found
-    if sys.platform == "win32":
-        try:
-            import winreg
-            dirs = []
-            for root, sub in ((winreg.HKEY_CURRENT_USER, "Environment"),
-                              (winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment")):
-                with winreg.OpenKey(root, sub) as k:
-                    dirs += os.path.expandvars(winreg.QueryValueEx(k, "Path")[0]).split(";")
-            for d in filter(None, dirs):
-                for name in ("exiftool.exe", "ExifTool.exe"):
-                    if (Path(d) / name).is_file():
-                        return str(Path(d) / name)
-        except OSError:
-            pass
-    return None
+    """config paths.exiftool_cmd, then PATH, then the persistent Windows PATH."""
+    return find_binary("exiftool_cmd", ("exiftool", "ExifTool"))
 
 
 def read_exif(path: Path, exe: Optional[str] = None) -> Optional[dict]:

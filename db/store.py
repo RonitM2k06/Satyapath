@@ -178,6 +178,11 @@ def add_entity(conn, file_id: int, kind: str, value: str, page: int = 1, bbox=No
     return cur.lastrowid
 
 
+def clear_entities(conn, file_id: int) -> None:
+    conn.execute("DELETE FROM entities WHERE file_id = ?", (file_id,))
+    conn.commit()
+
+
 def list_entities(conn, file_id: int) -> list[dict]:
     return [dict(r) for r in conn.execute("SELECT * FROM entities WHERE file_id = ? ORDER BY entity_id", (file_id,))]
 
