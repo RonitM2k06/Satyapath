@@ -23,6 +23,7 @@ import cv2
 import numpy as np
 import pymupdf  # noqa: F401  (used only for the sanity check at the end)
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from PIL.TiffImagePlugin import IFDRational
 from pypdf import PdfReader, PdfWriter
 from pypdf.generic import NameObject, StreamObject
 from reportlab.pdfgen import canvas as rl_canvas
@@ -82,9 +83,15 @@ def build_exif(spec: dict) -> Image.Exif:
         ex[0x0131] = spec["software"]
     if "dt_mod" in spec:
         ex[0x0132] = spec["dt_mod"]
-    if "dt_orig" in spec:
+    if "dt_orig" in spec or "exposure" in spec:
         sub = ex.get_ifd(0x8769)
-        sub[0x9003] = sub[0x9004] = spec["dt_orig"]
+        if "dt_orig" in spec:
+            sub[0x9003] = sub[0x9004] = spec["dt_orig"]
+        if "exposure" in spec:  # what a phone camera writes alongside Make/Model
+            sub[0x829A] = IFDRational(*spec["exposure"])
+            sub[0x829D] = IFDRational(*spec["fnumber"])
+            sub[0x8827] = spec["iso"]
+            sub[0x920A] = IFDRational(*spec["focal"])
     return ex
 
 
@@ -93,7 +100,7 @@ def describe_exif(spec: dict | None) -> str:
         return "none"
     parts = []
     if "make" in spec:
-        parts.append(f"camera={spec['make']} {spec['model']}")
+        parts.append(f"camera={spec['make']} {spec['model']}" + (" +exposure" if "exposure" in spec else ""))
     if "software" in spec:
         parts.append(f"software={spec['software']}")
     if "dt_orig" in spec and "dt_mod" in spec:
@@ -701,7 +708,12 @@ def main(seed: int) -> None:
         if i in gen_phone:
             make, model = rng.choice(PHONES)
             dt = rand_dt(rng).strftime(EXIF_FMT)
-            spec.update(make=make, model=model, dt_orig=dt, dt_mod=dt)
+            er = random.Random(f"{seed}-exposure-{model}-{dt}")   # own RNG: no shift in the content RNG stream
+            spec.update(make=make, model=model, dt_orig=dt, dt_mod=dt,
+                        exposure=(1, er.choice([30, 60, 100, 120, 250, 500, 1000])),
+                        fnumber=er.choice([(16, 10), (18, 10), (20, 10), (22, 10), (24, 10)]),
+                        iso=er.choice([50, 64, 100, 125, 200, 400, 800]),
+                        focal=er.choice([(424, 100), (554, 100), (600, 100), (690, 100)]))
         if screenshot:
             j, cnt["shot"] = cnt["shot"], cnt["shot"] + 1
             if j in gen_soft:

@@ -6,24 +6,24 @@ cert_copymove_04.jpg,1,copy_move,378 331 210 76,tune,cert,cloned signature; sour
 cert_copymove_05.jpg,1,copy_move,339 336 220 80,tune,cert,cloned signature; source bbox=90 430 220 80; forge=resave (expected hard: one final re-save hides the history); exif=software=GIMP 2.10.34 dates=MISMATCH(orig<modified)
 cert_genuine_01.jpg,0,none,,test,cert,genuine stamped certificate (one stamp); exif=none
 cert_genuine_02.jpg,0,none,,test,cert,genuine stamped certificate (one stamp); exif=none
-cert_genuine_03.jpg,0,none,,tune,cert,genuine stamped certificate (one stamp); exif=camera=Google Pixel 7 dates=consistent
+cert_genuine_03.jpg,0,none,,tune,cert,genuine stamped certificate (one stamp); exif=camera=Google Pixel 7 +exposure dates=consistent
 cert_lowq_01.jpg,0,none,,tune,cert,genuine re-saved at JPEG q=40; exif=none
 chat_edit_01.jpg,1,chat_edit,31 317 216 27,test,chat,"altered message text lang=en; forge=nosave-offset-grid (patch at other JPEG quality, saved at same q92); exif=stripped"
 chat_edit_02.jpg,1,chat_edit,7 295 258 80,tune,chat,altered message text lang=hi; forge=resample(x0.93)+final re-save; exif=camera=Xiaomi 2201123G software=PicsArt dates=MISMATCH(orig<modified)
 chat_edit_03.jpg,1,chat_edit,152 664 56 24,test,chat,"altered message time lang=en; forge=nosave-aligned8 (patch at other JPEG quality, saved at same q92); exif=stripped"
 chat_edit_04.jpg,1,chat_edit,449 590 62 16,tune,chat,altered message time lang=en; forge=resave (expected hard: one final re-save hides the history); exif=software=GIMP 2.10.34 dates=MISMATCH(orig<modified)
 chat_genuine_01.jpg,0,none,,tune,chat,genuine chat lang=en; exif=none
-chat_genuine_02.jpg,0,none,,tune,chat,genuine chat lang=en; exif=camera=samsung SM-S911B dates=consistent
-chat_genuine_03.jpg,0,none,,tune,chat,genuine chat lang=en; exif=camera=Xiaomi 2201123G dates=consistent
+chat_genuine_02.jpg,0,none,,tune,chat,genuine chat lang=en; exif=camera=samsung SM-S911B +exposure dates=consistent
+chat_genuine_03.jpg,0,none,,tune,chat,genuine chat lang=en; exif=camera=Xiaomi 2201123G +exposure dates=consistent
 chat_genuine_04.jpg,0,none,,test,chat,genuine chat lang=hi; exif=none
-chat_lowq_01.jpg,0,none,,test,chat,genuine re-saved at JPEG q=40; exif=camera=samsung SM-S911B dates=consistent
+chat_lowq_01.jpg,0,none,,test,chat,genuine re-saved at JPEG q=40; exif=camera=samsung SM-S911B +exposure dates=consistent
 chat_subtle_01.jpg,1,subtle,206 239 297 29,tune,chat,"EXPECTED MISS: message digit changed, same font and JPEG level, no EXIF"
-notice_genuine_01.jpg,0,none,,tune,notice,genuine notice issuer=0 lang=en; exif=camera=samsung SM-S911B dates=consistent
-notice_genuine_02.jpg,0,none,,test,notice,genuine notice issuer=1 lang=en; exif=camera=OnePlus CPH2449 dates=consistent
-notice_genuine_03.jpg,0,none,,test,notice,genuine notice issuer=2 lang=en; exif=camera=samsung SM-S911B dates=consistent
-notice_genuine_04.jpg,0,none,,test,notice,genuine notice issuer=3 lang=en; exif=camera=Apple iPhone 14 dates=consistent
+notice_genuine_01.jpg,0,none,,tune,notice,genuine notice issuer=0 lang=en; exif=camera=samsung SM-S911B +exposure dates=consistent
+notice_genuine_02.jpg,0,none,,test,notice,genuine notice issuer=1 lang=en; exif=camera=OnePlus CPH2449 +exposure dates=consistent
+notice_genuine_03.jpg,0,none,,test,notice,genuine notice issuer=2 lang=en; exif=camera=samsung SM-S911B +exposure dates=consistent
+notice_genuine_04.jpg,0,none,,test,notice,genuine notice issuer=3 lang=en; exif=camera=Apple iPhone 14 +exposure dates=consistent
 notice_genuine_05.jpg,0,none,,tune,notice,genuine notice issuer=4 lang=hi; exif=none
-notice_lowq_01.jpg,0,none,,tune,notice,genuine re-saved at JPEG q=35 and downscaled; exif=camera=OnePlus CPH2449 dates=consistent
+notice_lowq_01.jpg,0,none,,tune,notice,genuine re-saved at JPEG q=35 and downscaled; exif=camera=OnePlus CPH2449 +exposure dates=consistent
 notice_recolour_01.jpg,1,emblem_recolour,317 40 160 160,tune,notice,emblem recolour; lang=en; forge=resave (expected hard: one final re-save hides the history); exif=software=PicsArt dates=MISMATCH(orig<modified)
 notice_recolour_02.jpg,1,emblem_recolour,317 40 160 160,test,notice,emblem recolour; lang=en; forge=resave (expected hard: one final re-save hides the history); exif=software=Adobe Photoshop 25.0 dates=MISMATCH(orig<modified)
 notice_recolour_03.jpg,1,emblem_recolour,312 40 168 160,test,notice,"emblem recolour; lang=en; forge=nosave-aligned8 (patch at other JPEG quality, saved at same q92); exif=stripped"
@@ -50,11 +50,11 @@ upi_edit_07.jpg,1,upi_edit,174 312 192 62|55 463 146 30,test,upi,edited amount+p
 upi_edit_08.jpg,1,upi_edit,55 616 166 29|55 692 236 30,tune,upi,"edited utr+date lang=en; forge=nosave-offset-grid (patch at other JPEG quality, saved at same q92); exif=stripped"
 upi_genuine_01.jpg,0,none,,test,upi,genuine UPI screenshot lang=en; exif=software=Android
 upi_genuine_02.jpg,0,none,,tune,upi,genuine UPI screenshot lang=en; exif=none
-upi_genuine_03.jpg,0,none,,tune,upi,genuine UPI screenshot lang=hi; exif=camera=OnePlus CPH2449 software=Android dates=consistent
+upi_genuine_03.jpg,0,none,,tune,upi,genuine UPI screenshot lang=hi; exif=camera=OnePlus CPH2449 +exposure software=Android dates=consistent
 upi_genuine_04.jpg,0,none,,tune,upi,genuine UPI screenshot lang=en; exif=none
 upi_genuine_05.jpg,0,none,,test,upi,genuine UPI screenshot lang=en; exif=software=Android
-upi_genuine_06.jpg,0,none,,test,upi,genuine UPI screenshot lang=en; exif=camera=Xiaomi 2201123G dates=consistent
-upi_genuine_07.jpg,0,none,,test,upi,genuine UPI screenshot lang=hi; exif=camera=vivo V2250 dates=consistent
+upi_genuine_06.jpg,0,none,,test,upi,genuine UPI screenshot lang=en; exif=camera=Xiaomi 2201123G +exposure dates=consistent
+upi_genuine_07.jpg,0,none,,test,upi,genuine UPI screenshot lang=hi; exif=camera=vivo V2250 +exposure dates=consistent
 upi_genuine_08.jpg,0,none,,tune,upi,genuine UPI screenshot lang=en; exif=none
 upi_lowq_01.jpg,0,none,,tune,upi,genuine re-saved at JPEG q=25; exif=none
 upi_lowq_02.jpg,0,none,,test,upi,genuine re-saved at JPEG q=25 and downscaled; exif=none
