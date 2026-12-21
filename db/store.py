@@ -195,3 +195,24 @@ def entity_links(conn, case_id: int) -> list[dict]:
         " GROUP BY e.kind, e.value HAVING n > 1 ORDER BY n DESC", (case_id,))
     return [{"kind": r["kind"], "value": r["value"], "file_ids": [int(i) for i in r["file_ids"].split(",")]}
             for r in rows]
+
+
+# ---- case-level queries used by the UI and reports ---------------------------
+def list_reviews_for_file(conn, file_id: int) -> list[Review]:
+    rows = conn.execute(
+        "SELECT r.* FROM reviews r JOIN findings f ON f.finding_id = r.finding_id WHERE f.file_id = ?"
+        " ORDER BY r.review_id", (file_id,))
+    return [Review(r["finding_id"], r["officer"], r["decision"], r["note"] or "", r["review_id"], r["timestamp"])
+            for r in rows]
+
+
+def list_entities_for_case(conn, case_id: int) -> list[dict]:
+    rows = conn.execute(
+        "SELECT e.*, f.original_name FROM entities e JOIN files f ON f.file_id = e.file_id"
+        " WHERE f.case_id = ? ORDER BY e.kind, e.value, e.file_id", (case_id,))
+    return [dict(r) for r in rows]
+
+
+def delete_case(conn, case_id: int) -> None:
+    conn.execute("DELETE FROM cases WHERE case_id = ?", (case_id,))
+    conn.commit()
