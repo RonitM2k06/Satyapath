@@ -50,6 +50,7 @@ pages = [st.Page(home, title="Home", icon="🏠", default=True),
          st.Page("1_Upload.py", title="Upload", icon="📤"),
          st.Page("2_Triage.py", title="Triage", icon="📋"),
          st.Page("3_Review.py", title="Review", icon="🔍"),
+         st.Page("4_Report.py", title="Report", icon="📄"),
          st.Page("5_Entities.py", title="Entities", icon="🔗")]
 st.set_page_config(page_title="Satyapath", page_icon="🛡️", layout="wide")
 st.navigation(pages).run()

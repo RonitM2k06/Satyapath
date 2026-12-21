@@ -36,14 +36,35 @@ Everything except CLIP and TruFor also runs on CPU.
    e.g. `C:\Tools\exiftool`.
 3. Verify: `exiftool -ver`.
 
-### 4. Model weights (do this while online)
-Download CLIP ViT-B/32 and YOLOv8n once so the venue needs no internet. Weights go in the local cache; details will be added with Module A.
+### 4. Model weights (optional, only for the CLIP step of Module A)
+Not needed to run the pipeline or the demo. If you enable CLIP later (`modules.A.use_clip` in `config.yaml`), cache the weights once while online
+with `python scripts/download_models.py` (download only, does not load the model).
 
 ### 5. Run
 ```powershell
-pytest                      # unit tests
-streamlit run app/Home.py   # UI (pages are placeholders for now)
+pytest                                   # unit + UI smoke tests (~15 s)
+scripts\demo_reset.bat                   # wipe DB/workspace, build "Demo Case 01" (10 synthetic files) and analyse it
+streamlit run app/Home.py                # UI
+python -m core.pipeline --case 1 --input C:\evidence\batch1     # headless: ingest a folder into case 1 and analyse
+python eval/evaluate.py                  # TEST-split metrics -> eval/results.md  (add --limit 5 for a quick check)
 ```
+`demo_reset.bat` deletes `data/satyapath.db` and `workspace/` - do not run it on real cases.
+
+## Demo script (about 5 minutes)
+1. **Home**: open *Demo Case 01*. Type an officer name in the sidebar (it is written to the custody log).
+2. **Triage**: 10 files sorted by score, verdict badges (red / amber / green). Say: "AI-assisted, the officer decides". Filter to *Strong signs*.
+3. **Review** `cert_copymove_03.jpg`: the cloned stamp is boxed; switch **View** to *Heatmap overlay* (Copy-move). Read the finding's plain-language reason. **Accept** with a note.
+4. **Review** `pdf_incremental_02.pdf`: no pixel trace, but metadata (Module C) and text (Module D) flag a PDF edited after creation. Accept.
+5. **Review** `notice_genuine_05.jpg` (amber): the genuine emblem confuses the noise detector. **Reject** it as a false alarm with a note: this is the human-in-the-loop moment.
+6. Click **Verify hash now**: SHA-256 still matches the value recorded at ingest. Open *Chain of custody*: ingest, analyse, review rows.
+7. **Entities**: extracted UPI IDs / amounts / dates and identifiers repeated across files.
+8. **Report**: build the case PDF and download it (hash, verdict, images, findings, officer decisions, custody log, limitations).
+
+## Metrics (synthetic TEST split, 30 files; fusion fitted on the separate TUNE split)
+From `eval/results.md` (modules B, C, D; flagged = score >= 40): precision 0.71, recall 0.67, F1 0.69, false-alarm rate 0.27, 1.3 s per file on CPU.
+All 9 "Strong signs" verdicts were truly tampered. Weak spots, listed honestly in the report: chat/UPI text edits that leave no pixel or metadata trace,
+the deliberately undetectable `subtle` file, and genuine notices whose emblem trips the noise detector (Module A, reference matching, is the planned fix).
+Thirty files is a smoke test, not a benchmark.
 
 ## Layout
 `app/` Streamlit UI · `core/` analysis modules and models · `db/` SQLite schema and store · `refs/` verified reference emblems ·

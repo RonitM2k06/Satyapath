@@ -74,3 +74,11 @@ def test_review_of_pdf_and_entities(env, monkeypatch):
 def test_upload_page_renders(env, monkeypatch):
     at = run("1_Upload.py", env, monkeypatch)
     assert not at.exception
+
+
+def test_report_page_builds_pdf(env, monkeypatch):
+    at = run("4_Report.py", env, monkeypatch)
+    assert not at.exception
+    at.button[0].click().run()   # "Prepare case report"
+    assert not at.exception
+    assert at.session_state["case_pdf"][1].startswith(b"%PDF")
