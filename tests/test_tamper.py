@@ -289,3 +289,36 @@ def test_emblem_sized_region_is_not_a_line_region():
     ink[40:200, 40:200] = 1
     strokes[100:104, 40:200] = 1                                              # one rule through a filled emblem-like blob
     assert not tamper._is_line_region((32, 32, 176, 176), (ink, strokes))
+
+
+# ---- signature-like regions ---------------------------------------------------------------------
+def _page_with(draw):
+    import cv2
+    import numpy as np
+    img = np.full((1000, 800, 3), 250, np.uint8)
+    draw(img, cv2)
+    return img
+
+
+def test_handwritten_signature_at_page_foot_is_signature_like():
+    import numpy as np
+    from core import tamper
+
+    def draw(img, cv2):
+        pts = np.array([[540 + i * 12, 880 + int(22 * np.sin(i * 1.3) * (0.4 + 0.6 * np.cos(i * .5)))] for i in range(15)], np.int32)
+        cv2.polylines(img, [pts], False, (120, 40, 25), 3, cv2.LINE_AA)       # dark blue pen (BGR)
+    img = _page_with(draw)
+    assert tamper.signature_like(img, (530, 840, 190, 80))
+
+
+def test_typed_text_and_upper_page_ink_are_not_signature_like():
+    import numpy as np
+    from core import tamper
+
+    def draw(img, cv2):
+        cv2.putText(img, "Authorised Signatory", (500, 900), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (60, 60, 60), 2)
+        pts = np.array([[540 + i * 12, 200 + int(22 * np.sin(i * 1.3))] for i in range(15)], np.int32)
+        cv2.polylines(img, [pts], False, (120, 40, 25), 3, cv2.LINE_AA)       # same stroke, but at the top of the page
+    img = _page_with(draw)
+    assert not tamper.signature_like(img, (490, 860, 280, 60))                  # typed letters: many separate parts
+    assert not tamper.signature_like(img, (530, 160, 190, 80))                  # not in the bottom 35%

@@ -1,0 +1,527 @@
+[
+ {
+  "file": "cert_copymove_01.jpg",
+  "split": "dev",
+  "kind": "cert",
+  "y": 1,
+  "type": "copy_move",
+  "module_scores": {
+   "A": 0.2,
+   "B": 0.0,
+   "C": 0.92,
+   "D": 0.0
+  },
+  "max_severity": 0.8,
+  "types": [
+   "camera_fields_missing",
+   "date_mismatch",
+   "editing_software",
+   "seal_layout_shift"
+  ],
+  "seconds": 1.98
+ },
+ {
+  "file": "cert_copymove_03.jpg",
+  "split": "dev",
+  "kind": "cert",
+  "y": 1,
+  "type": "copy_move",
+  "module_scores": {
+   "A": 0.0,
+   "B": 0.9668565492008061,
+   "C": 0.9,
+   "D": 0.0
+  },
+  "max_severity": 0.9669,
+  "types": [
+   "copy_move",
+   "copy_move_source",
+   "date_mismatch",
+   "editing_software"
+  ],
+  "seconds": 1.82
+ },
+ {
+  "file": "cert_genuine_01.jpg",
+  "split": "dev",
+  "kind": "cert",
+  "y": 0,
+  "type": "none",
+  "module_scores": {
+   "A": 0.0,
+   "B": 0.0,
+   "C": 0.0,
+   "D": 0.0
+  },
+  "max_severity": 0.0,
+  "types": [],
+  "seconds": 1.89
+ },
+ {
+  "file": "cert_genuine_02.jpg",
+  "split": "dev",
+  "kind": "cert",
+  "y": 0,
+  "type": "none",
+  "module_scores": {
+   "A": 0.0,
+   "B": 0.0,
+   "C": 0.0,
+   "D": 0.0
+  },
+  "max_severity": 0.0,
+  "types": [],
+  "seconds": 1.76
+ },
+ {
+  "file": "chat_edit_01.jpg",
+  "split": "dev",
+  "kind": "chat",
+  "y": 1,
+  "type": "chat_edit",
+  "module_scores": {
+   "A": 0.0,
+   "B": 0.0,
+   "C": 0.0,
+   "D": 0.0
+  },
+  "max_severity": 0.0,
+  "types": [],
+  "seconds": 1.3
+ },
+ {
+  "file": "chat_edit_03.jpg",
+  "split": "dev",
+  "kind": "chat",
+  "y": 1,
+  "type": "chat_edit",
+  "module_scores": {
+   "A": 0.0,
+   "B": 0.0,
+   "C": 0.0,
+   "D": 0.0
+  },
+  "max_severity": 0.0,
+  "types": [],
+  "seconds": 1.31
+ },
+ {
+  "file": "chat_genuine_04.jpg",
+  "split": "dev",
+  "kind": "chat",
+  "y": 0,
+  "type": "none",
+  "module_scores": {
+   "A": 0.0,
+   "B": 0.0,
+   "C": 0.0,
+   "D": 0.0
+  },
+  "max_severity": 0.0,
+  "types": [],
+  "seconds": 1.41
+ },
+ {
+  "file": "chat_lowq_01.jpg",
+  "split": "dev",
+  "kind": "chat",
+  "y": 0,
+  "type": "none",
+  "module_scores": {
+   "A": 0.0,
+   "B": 0.0,
+   "C": 0.0,
+   "D": 0.0
+  },
+  "max_severity": 0.0,
+  "types": [],
+  "seconds": 1.48
+ },
+ {
+  "file": "notice_genuine_02.jpg",
+  "split": "dev",
+  "kind": "notice",
+  "y": 0,
+  "type": "none",
+  "module_scores": {
+   "A": 0.0,
+   "B": 0.0,
+   "C": 0.0,
+   "D": 0.0
+  },
+  "max_severity": 0.0,
+  "types": [],
+  "seconds": 3.29
+ },
+ {
+  "file": "notice_genuine_03.jpg",
+  "split": "dev",
+  "kind": "notice",
+  "y": 0,
+  "type": "none",
+  "module_scores": {
+   "A": 0.0,
+   "B": 0.0,
+   "C": 0.0,
+   "D": 0.0
+  },
+  "max_severity": 0.0,
+  "types": [],
+  "seconds": 3.24
+ },
+ {
+  "file": "notice_genuine_04.jpg",
+  "split": "dev",
+  "kind": "notice",
+  "y": 0,
+  "type": "none",
+  "module_scores": {
+   "A": 0.0,
+   "B": 0.0,
+   "C": 0.0,
+   "D": 0.0
+  },
+  "max_severity": 0.0,
+  "types": [],
+  "seconds": 3.18
+ },
+ {
+  "file": "notice_recolour_02.jpg",
+  "split": "dev",
+  "kind": "notice",
+  "y": 1,
+  "type": "emblem_recolour",
+  "module_scores": {
+   "A": 0.7,
+   "B": 0.46819736089323305,
+   "C": 0.9,
+   "D": 0.0
+  },
+  "max_severity": 0.8,
+  "types": [
+   "date_mismatch",
+   "editing_software",
+   "emblem_colour_mismatch",
+   "jpeg_grid",
+   "noise_inconsistency"
+  ],
+  "seconds": 3.11
+ },
+ {
+  "file": "notice_recolour_03.jpg",
+  "split": "dev",
+  "kind": "notice",
+  "y": 1,
+  "type": "emblem_recolour",
+  "module_scores": {
+   "A": 0.7,
+   "B": 0.5641,
+   "C": 0.0,
+   "D": 0.0
+  },
+  "max_severity": 0.7,
+  "types": [
+   "emblem_colour_mismatch",
+   "jpeg_grid",
+   "noise_inconsistency"
+  ],
+  "seconds": 3.17
+ },
+ {
+  "file": "notice_swap_01.jpg",
+  "split": "dev",
+  "kind": "notice",
+  "y": 1,
+  "type": "emblem_swap",
+  "module_scores": {
+   "A": 0.8,
+   "B": 0.3565738217891894,
+   "C": 0.9,
+   "D": 0.0
+  },
+  "max_severity": 0.8,
+  "types": [
+   "date_mismatch",
+   "editing_software",
+   "emblem_issuer_mismatch",
+   "jpeg_grid",
+   "noise_inconsistency"
+  ],
+  "seconds": 3.18
+ },
+ {
+  "file": "pdf_genuine_01.pdf",
+  "split": "dev",
+  "kind": "pdf",
+  "y": 0,
+  "type": "none",
+  "module_scores": {
+   "A": 0.0,
+   "B": 0.0,
+   "C": 0.0,
+   "D": 0.0
+  },
+  "max_severity": 0.0,
+  "types": [],
+  "seconds": 1.48
+ },
+ {
+  "file": "pdf_genuine_02.pdf",
+  "split": "dev",
+  "kind": "pdf",
+  "y": 0,
+  "type": "none",
+  "module_scores": {
+   "A": 0.0,
+   "B": 0.0,
+   "C": 0.0,
+   "D": 0.0
+  },
+  "max_severity": 0.0,
+  "types": [],
+  "seconds": 1.48
+ },
+ {
+  "file": "pdf_genuine_05.pdf",
+  "split": "dev",
+  "kind": "pdf",
+  "y": 0,
+  "type": "none",
+  "module_scores": {
+   "A": 0.0,
+   "B": 0.0,
+   "C": 0.0,
+   "D": 0.0
+  },
+  "max_severity": 0.0,
+  "types": [],
+  "seconds": 1.46
+ },
+ {
+  "file": "pdf_incremental_01.pdf",
+  "split": "dev",
+  "kind": "pdf",
+  "y": 1,
+  "type": "pdf_incremental",
+  "module_scores": {
+   "A": 0.0,
+   "B": 0.0,
+   "C": 0.84,
+   "D": 0.8
+  },
+  "max_severity": 0.8,
+  "types": [
+   "amount_words_mismatch",
+   "pdf_edited_after_creation",
+   "pdf_editor"
+  ],
+  "seconds": 1.4
+ },
+ {
+  "file": "pdf_incremental_03.pdf",
+  "split": "dev",
+  "kind": "pdf",
+  "y": 1,
+  "type": "pdf_incremental",
+  "module_scores": {
+   "A": 0.0,
+   "B": 0.0,
+   "C": 0.8,
+   "D": 0.8
+  },
+  "max_severity": 0.8,
+  "types": [
+   "amount_words_mismatch",
+   "pdf_edited_after_creation"
+  ],
+  "seconds": 1.56
+ },
+ {
+  "file": "pdf_incremental_05.pdf",
+  "split": "dev",
+  "kind": "pdf",
+  "y": 1,
+  "type": "pdf_incremental",
+  "module_scores": {
+   "A": 0.0,
+   "B": 0.0,
+   "C": 0.84,
+   "D": 0.0
+  },
+  "max_severity": 0.8,
+  "types": [
+   "pdf_edited_after_creation",
+   "pdf_editor"
+  ],
+  "seconds": 1.4
+ },
+ {
+  "file": "upi_edit_01.jpg",
+  "split": "dev",
+  "kind": "upi",
+  "y": 1,
+  "type": "upi_edit",
+  "module_scores": {
+   "A": 0.0,
+   "B": 0.0,
+   "C": 0.0,
+   "D": 0.0
+  },
+  "max_severity": 0.0,
+  "types": [],
+  "seconds": 1.48
+ },
+ {
+  "file": "upi_edit_03.jpg",
+  "split": "dev",
+  "kind": "upi",
+  "y": 1,
+  "type": "upi_edit",
+  "module_scores": {
+   "A": 0.0,
+   "B": 0.0,
+   "C": 0.92,
+   "D": 0.0
+  },
+  "max_severity": 0.8,
+  "types": [
+   "camera_fields_missing",
+   "date_mismatch",
+   "editing_software"
+  ],
+  "seconds": 1.57
+ },
+ {
+  "file": "upi_edit_04.jpg",
+  "split": "dev",
+  "kind": "upi",
+  "y": 1,
+  "type": "upi_edit",
+  "module_scores": {
+   "A": 0.0,
+   "B": 0.0,
+   "C": 0.9,
+   "D": 0.0
+  },
+  "max_severity": 0.8,
+  "types": [
+   "date_mismatch",
+   "editing_software"
+  ],
+  "seconds": 1.67
+ },
+ {
+  "file": "upi_edit_07.jpg",
+  "split": "dev",
+  "kind": "upi",
+  "y": 1,
+  "type": "upi_edit",
+  "module_scores": {
+   "A": 0.0,
+   "B": 0.0,
+   "C": 0.0,
+   "D": 0.0
+  },
+  "max_severity": 0.0,
+  "types": [],
+  "seconds": 1.47
+ },
+ {
+  "file": "upi_genuine_01.jpg",
+  "split": "dev",
+  "kind": "upi",
+  "y": 0,
+  "type": "none",
+  "module_scores": {
+   "A": 0.0,
+   "B": 0.0,
+   "C": 0.0,
+   "D": 0.0
+  },
+  "max_severity": 0.0,
+  "types": [],
+  "seconds": 1.54
+ },
+ {
+  "file": "upi_genuine_05.jpg",
+  "split": "dev",
+  "kind": "upi",
+  "y": 0,
+  "type": "none",
+  "module_scores": {
+   "A": 0.0,
+   "B": 0.0,
+   "C": 0.0,
+   "D": 0.0
+  },
+  "max_severity": 0.0,
+  "types": [],
+  "seconds": 1.5
+ },
+ {
+  "file": "upi_genuine_06.jpg",
+  "split": "dev",
+  "kind": "upi",
+  "y": 0,
+  "type": "none",
+  "module_scores": {
+   "A": 0.0,
+   "B": 0.0,
+   "C": 0.0,
+   "D": 0.0
+  },
+  "max_severity": 0.0,
+  "types": [],
+  "seconds": 1.48
+ },
+ {
+  "file": "upi_genuine_07.jpg",
+  "split": "dev",
+  "kind": "upi",
+  "y": 0,
+  "type": "none",
+  "module_scores": {
+   "A": 0.0,
+   "B": 0.0,
+   "C": 0.0,
+   "D": 0.0
+  },
+  "max_severity": 0.0,
+  "types": [],
+  "seconds": 1.69
+ },
+ {
+  "file": "upi_lowq_02.jpg",
+  "split": "dev",
+  "kind": "upi",
+  "y": 0,
+  "type": "none",
+  "module_scores": {
+   "A": 0.0,
+   "B": 0.71445200200051,
+   "C": 0.0,
+   "D": 0.0
+  },
+  "max_severity": 0.7145,
+  "types": [
+   "jpeg_grid"
+  ],
+  "seconds": 1.13
+ },
+ {
+  "file": "upi_subtle_01.jpg",
+  "split": "dev",
+  "kind": "upi",
+  "y": 1,
+  "type": "subtle",
+  "module_scores": {
+   "A": 0.0,
+   "B": 0.0,
+   "C": 0.0,
+   "D": 0.0
+  },
+  "max_severity": 0.0,
+  "types": [],
+  "seconds": 1.5
+ }
+]

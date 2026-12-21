@@ -46,7 +46,7 @@ pytest                                   # unit + UI smoke tests (~15 s)
 scripts\demo_reset.bat                   # wipe DB/workspace, build "Demo Case 01" (10 synthetic files) and analyse it
 streamlit run app/Home.py                # UI
 python -m core.pipeline --case 1 --input C:\evidence\batch1     # headless: ingest a folder into case 1 and analyse
-python eval/evaluate.py                  # TEST-split metrics -> eval/results.md  (add --limit 5 for a quick check)
+python eval/evaluate.py                  # held-out metrics -> eval/results.md (evaluate once; use --split dev --limit 5 for a dry run)
 ```
 `demo_reset.bat` deletes `data/satyapath.db` and `workspace/` - do not run it on real cases.
 
@@ -60,25 +60,34 @@ python eval/evaluate.py                  # TEST-split metrics -> eval/results.md
 7. **Entities**: extracted UPI IDs / amounts / dates and identifiers repeated across files.
 8. **Report**: build the case PDF and download it (hash, verdict, images, findings, officer decisions, custody log, limitations).
 
-## Metrics (synthetic TEST split, 30 files; fusion fitted on the separate TUNE split)
-From `eval/results.md` (modules A, B, C, D; flagged = score >= 40): precision 0.71, recall 0.67, F1 0.69, false-alarm rate 0.27, 1.9 s per file on CPU.
-All 9 "Strong signs" verdicts were truly tampered. The line-structure filter (Module B) and seal verification (Module A) lowered the scores of
-the genuine notices but did not change the headline numbers: they still sit just above the flag line (signature strokes, some emblems not matched).
-Weak spots: chat/UPI text edits that leave no pixel or metadata trace, the deliberately undetectable `subtle` file, a heavily recompressed genuine UPI file.
-Thirty files is a smoke test, not a benchmark.
+## Metrics
+Three splits, all synthetic: **tune** (30) and **dev** (30, the former test split: inspected during development, no longer held out) were used to build rules and
+fit the fusion model; **heldout** (40, `data/heldout/`, generated afterwards with a new seed, same kinds and forgery mix, `refs/` unchanged) was evaluated once
+after everything was frozen. From `eval/results.md` (flagged = fused score >= 40; modules A, B, C, D; CPU):
+
+| split | precision | recall | F1 | false-alarm rate |
+|---|---|---|---|---|
+| **heldout (40)** | **0.82** | **0.70** | **0.76** | **0.15 (3/20)** |
+| dev (30, fitted on) | 0.91 | 0.67 | 0.77 | 0.07 |
+| tune (30, fitted on) | 0.75 | 0.80 | 0.77 | 0.27 |
+
+About 1.9 s per file. All 12 "Strong signs" verdicts on the held-out set were truly tampered; copy-move, emblem swap/recolour and PDF incremental edits were all flagged.
+Misses: the two deliberately undetectable `subtle` files, most UPI text edits and a chat edit that leave no pixel or metadata trace.
+Forty files is a smoke test, not a benchmark, and the held-out set comes from the same generator as tune/dev: it shows generalisation to new samples, not to real documents.
 
 ## Module A (reference emblems and seals) - what it does and cannot do
 Finds known emblems and seals from `refs/refs.json` on each page (`cv2.matchTemplate`, multi-scale, seals also over +-14 degree rotations), then checks
 colour (recoloured), structure (SSIM), the issuer named in the header text vs. the emblem (swapped logo) and layout. A verified emblem or seal lets the
 pipeline explain away Module B noise/ELA findings that lie on it (kept in the case as info notes, never deleted). Limits: only the synthetic references
-(8 emblems, 7 seals; seal variants of equal shape are told apart by colour); the issuer check needs readable header text (Hindi is borderline); the coarse
-search misses some fine-detail emblems; signatures and rules are not examined.
+(8 emblems, 7 seals; seal variants of equal shape are told apart by colour); the issuer check needs readable header text (Hindi is borderline).
+Matching uses a light blur and a coarse-to-fine search around the best coarse hit, so fine-detail emblems and thin seal rings are found reliably.
 Optional CLIP embedding check: set `modules.A.use_clip: true` in `config.yaml` after `python scripts/download_models.py`. It is off by default and was **not**
 run or measured in development (torch/CLIP loading was avoided after a machine crash); the code path is unit-tested with a stub embedder only.
 
 ## Module B line filter
 ELA and noise regions are dropped when they are thin or elongated (shorter side < 12 px or aspect > 8), or when >= 70% of their ink pixels lie on long straight
-horizontal/vertical strokes (header rules, table lines, Devanagari headline bars). Curvy strokes such as signatures are not covered.
+horizontal/vertical strokes (header rules, table lines, Devanagari headline bars). 
+Signature-like regions (sparse thin dark ink forming one or a few connected strokes in the bottom 35% of a page; typed text breaks into many parts) are kept as info notes with score 0.
 
 ## Layout
 `app/` Streamlit UI · `core/` analysis modules and models · `db/` SQLite schema and store · `refs/` verified reference emblems ·

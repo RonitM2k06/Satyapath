@@ -703,12 +703,12 @@ def edit_pdf_incremental(path: Path, old: str, new: str, producer: str | None, m
 
 
 # --------------------------------------------------------------------------- orchestration
-def main(seed: int) -> None:
+def main(seed: int, split_name: str | None = None, subset: int | None = None, refs: bool = True) -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     for p in list(OUT.glob("*.jpg")) + list(OUT.glob("*.pdf")):
         p.unlink()
-    emblems = [draw_emblem(i) for i in range(8)]
-    write_refs(emblems)
+    if refs:   # held-out sets must not rewrite the reference emblems/seals
+        write_refs([draw_emblem(i) for i in range(8)])
 
     recs: list[dict] = []
     counters: dict = {}
@@ -931,18 +931,30 @@ def main(seed: int) -> None:
     add(f, 1, "subtle", boxes, "chat", "EXPECTED MISS: message digit changed, same font and JPEG level, no EXIF")
     assert (cnt["gen"], cnt["shot"], cnt["tam"]) == (N_GEN, N_SHOT, N_TAM), cnt  # plan sizes match what was generated
 
-    # ---- stratified 50/50 split (by is_tampered + tamper_type + kind)
+    # ---- stratified split: tune/dev 50/50 (by is_tampered + tamper_type + kind), or - with split_name - one held-out set
+    #      (optionally a stratified subset of ~`subset` files; the unselected files are deleted)
     srng = random.Random(f"{seed}-split")
     groups: dict = {}
     for r in recs:
         groups.setdefault((r["is_tampered"], r["tamper_type"], r["kind"]), []).append(r)
     toggle = 0
+    keep: list = []
     for key in sorted(groups):
         g = sorted(groups[key], key=lambda r: r["file"])
         srng.shuffle(g)
+        if split_name:
+            n = len(g) if not subset else max(1, round(len(g) * subset / len(recs)))
+            for r in g[:n]:
+                r["split"] = split_name
+            keep += g[:n]
+            for r in g[n:]:
+                (OUT / r["file"]).unlink()
+            continue
         for i, r in enumerate(g):
-            r["split"] = "tune" if (i + toggle) % 2 == 0 else "test"
+            r["split"] = "tune" if (i + toggle) % 2 == 0 else "dev"
         toggle = (toggle + len(g)) % 2  # odd-sized groups alternate who gets the extra file
+    if split_name:
+        recs[:] = keep
 
     recs.sort(key=lambda r: r["file"])
     with LABELS.open("w", newline="", encoding="utf-8") as fh:
@@ -984,13 +996,13 @@ def report(recs, stats=None):
     c = Counter((r["is_tampered"], r["tamper_type"], r["kind"]) for r in recs)
     for k in sorted(c):
         print(f"  {k[0]}  {k[1]:<16} {k[2]:<7} {c[k]:>3}")
+    splits = sorted({r["split"] for r in recs})
     print("\nBy tamper_type x split:")
     c2 = Counter((r["tamper_type"], r["split"]) for r in recs)
     for t in sorted({r["tamper_type"] for r in recs}):
-        print(f"  {t:<16} tune={c2[(t, 'tune')]:<3} test={c2[(t, 'test')]}")
+        print(f"  {t:<16} " + " ".join(f"{sp}={c2[(t, sp)]:<3}" for sp in splits))
     c3 = Counter((r["split"], r["is_tampered"]) for r in recs)
-    print(f"\nSplit totals: tune={c3[('tune', 0)] + c3[('tune', 1)]} (genuine {c3[('tune', 0)]}, tampered {c3[('tune', 1)]}) | "
-          f"test={c3[('test', 0)] + c3[('test', 1)]} (genuine {c3[('test', 0)]}, tampered {c3[('test', 1)]})")
+    print("\nSplit totals: " + " | ".join(f"{sp}={c3[(sp, 0)] + c3[(sp, 1)]} (genuine {c3[(sp, 0)]}, tampered {c3[(sp, 1)]})" for sp in splits))
     if stats:
         print("\nMetadata as written to disk:")
         for g in ("genuine", "tampered"):
@@ -1001,4 +1013,14 @@ def report(recs, stats=None):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--seed", type=int, default=42)
-    main(ap.parse_args().seed)
+    ap.add_argument("--out", help="output folder (default data/synthetic)")
+    ap.add_argument("--labels", help="labels csv (default data/labels.csv)")
+    ap.add_argument("--split-name", help="label every file with this split (e.g. heldout) instead of the tune/dev split")
+    ap.add_argument("--subset", type=int, help="with --split-name: keep a stratified subset of about this many files")
+    ap.add_argument("--no-refs", action="store_true", help="do not rewrite refs/ (use for held-out sets)")
+    a = ap.parse_args()
+    if a.out:
+        OUT = Path(a.out) if Path(a.out).is_absolute() else ROOT / a.out
+    if a.labels:
+        LABELS = Path(a.labels) if Path(a.labels).is_absolute() else ROOT / a.labels
+    main(a.seed, a.split_name, a.subset, refs=not a.no_refs)

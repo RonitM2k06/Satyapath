@@ -37,6 +37,13 @@ LINE_MIN_SIDE = 12       # ...as are regions thinner than this in either directi
 LINE_ON_FRAC = 0.7       # a region whose ink pixels lie >= this fraction on straight strokes is a line artefact
 LINE_KERNEL = 45         # a stroke at least this long (px) in one direction counts as a straight line
 LINE_MIN_INK = 30        # fewer ink pixels than this in a region: nothing to say about lines
+SIG_BOTTOM = 0.65        # signature-like regions must lie in the bottom 35% of the page (centre y >= this fraction)
+SIG_MAX_FILL = 0.25      # ink pixels / box area: handwriting is sparse
+SIG_MIN_SKEL = 0.2       # skeleton length / ink pixels: thin strokes (<= ~5 px wide)
+SIG_DARK = 150           # ink = pixels darker than this (gray); mean ink colour must be dark (blue or black pen)
+SIG_MAX_PARTS = 4        # a signature is one or a few connected strokes; typed text breaks into many letters
+SIG_MIN_SPAN = 0.5       # the ink must span at least this fraction of the box width
+SIG_MIN_INK = 40
 Z_THRESH = {"ela": 6.0, "noise": 8.0}
 Z_SCALE = {"ela": 6.0, "noise": 6.0}   # z above threshold at which a region's score reaches ~0.63
 PNG_PRESAVE_QUALITY = 95
@@ -154,6 +161,45 @@ def _is_line_region(box: tuple, masks: Optional[tuple]) -> bool:
     ink, strokes = masks[0][y:y + h, x:x + w], masks[1][y:y + h, x:x + w]
     n = int(ink.sum())
     return n >= LINE_MIN_INK and strokes.sum() >= LINE_ON_FRAC * n
+
+
+def _skeleton_length(mask: np.ndarray) -> int:
+    """Pixels in the morphological skeleton of a small binary mask."""
+    m, skel = mask.astype(np.uint8).copy(), np.zeros_like(mask, np.uint8)
+    k = cv2.getStructuringElement(cv2.MORPH_CROSS, (3, 3))
+    for _ in range(40):
+        if not m.any():
+            break
+        er = cv2.erode(m, k)
+        skel |= m & ~cv2.dilate(er, k)
+        m = er
+    return int(skel.sum())
+
+
+def signature_like(img: np.ndarray, box: tuple) -> bool:
+    """A region that looks like handwriting: bottom of the page, sparse thin dark curvy ink forming one or a few connected
+    strokes that run across the box. Pen strokes are not straight lines (line filter) and are not text (many separate letters)."""
+    x, y, w, h = box
+    if (y + h / 2) < SIG_BOTTOM * img.shape[0] or w * h > 400 * 400:
+        return False
+    crop = img[y:y + h, x:x + w]
+    if crop.size == 0:
+        return False
+    gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY)
+    ink = (gray < SIG_DARK).astype(np.uint8)
+    n_ink = int(ink.sum())
+    if n_ink < SIG_MIN_INK or n_ink / (w * h) > SIG_MAX_FILL:
+        return False
+    if crop[ink > 0].max(axis=1).mean() > SIG_DARK:      # brightest channel of the ink pixels: dark blue / black pen
+        return False
+    if _skeleton_length(ink) / n_ink < SIG_MIN_SKEL:
+        return False
+    n, _, stats, _ = cv2.connectedComponentsWithStats(ink, connectivity=8)
+    parts = [stats[i] for i in range(1, n) if stats[i, cv2.CC_STAT_AREA] >= 10]
+    if not parts or len(parts) > SIG_MAX_PARTS:
+        return False
+    span = max(p[cv2.CC_STAT_LEFT] + p[cv2.CC_STAT_WIDTH] for p in parts) - min(p[cv2.CC_STAT_LEFT] for p in parts)
+    return span >= SIG_MIN_SPAN * w
 
 
 def _regions(z: np.ndarray, mask: np.ndarray, kind: str, shape: tuple[int, int], side: int = 0,
@@ -482,10 +528,14 @@ def analyse(file_id: int, conn=None, actor: str = "system", save_heatmaps: bool 
                     hp = out_dir / f"{res.name}_p{page_no:03d}.png"
                     cv2.imwrite(str(hp), res.heatmap)
                     ref = intake._store_path(hp)
-                method_scores.append(res.score)
-                for r in res.regions:
-                    fnd = Finding(file_id, "B", FINDING_TYPE[res.name],
-                                  round(r.score, 4), _reason(res.name, r, res.note), page_no, r.bbox, ref)
+                sig = [res.name in ("ela", "noise") and signature_like(img, r.bbox) for r in res.regions]
+                method_scores.append(res.score if not any(sig) else max((r.score for r, sg in zip(res.regions, sig) if not sg), default=0.0))
+                for r, sg in zip(res.regions, sig):
+                    reason = _reason(res.name, r, res.note)
+                    if sg:   # handwriting is not a pasted patch: keep the note, score 0
+                        reason = ("[INFO] Looks like a handwritten signature (sparse thin dark strokes at the foot of the page), "
+                                  "so this noise/ELA anomaly is not treated as evidence. Original note: " + reason)
+                    fnd = Finding(file_id, "B", FINDING_TYPE[res.name], 0.0 if sg else round(r.score, 4), reason, page_no, r.bbox, ref)
                     fnd.finding_id = store.add_finding(conn, fnd)
                     findings.append(fnd)
                     if r.pair:  # copy-move: the source box is its own (linked) finding

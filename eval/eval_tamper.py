@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from core import intake, tamper  # noqa: E402
+import splits  # noqa: E402  (eval/ is on sys.path when run as a script)
 from db import store  # noqa: E402
 
 TYPES = ("ela_region", "noise_inconsistency", "jpeg_grid", "copy_move")
@@ -43,13 +44,13 @@ def iou(a, b):
 
 
 def run(split: str = "tune", verbose: bool = False):
-    rows = [r for r in csv.DictReader(open(ROOT / "data" / "labels.csv", encoding="utf-8")) if r["split"] == split]
+    rows, folder = splits.load(split)
     tmp = Path(tempfile.mkdtemp(prefix="satyapath_eval_"))
     conn = store.connect(":memory:")
     cid = store.create_case(conn, f"eval-{split}", "eval")
     res = []
     for r in rows:
-        f = intake.ingest(cid, [ROOT / "data" / "synthetic" / r["file"]], "eval", conn=conn, workspace=tmp)[0]
+        f = intake.ingest(cid, [folder / r["file"]], "eval", conn=conn, workspace=tmp)[0]
         mr = tamper.analyse(f.file_id, conn=conn, actor="eval")
         by = defaultdict(float)
         for fd in mr.findings:
@@ -106,7 +107,7 @@ def summarise(res, split):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("--split", default="tune", choices=["tune"], help="only the tune split is allowed while tuning")
+    ap.add_argument("--split", default="tune", choices=["tune", "dev"], help="tuning splits only; the held-out set is evaluated by evaluate.py")
     ap.add_argument("-v", "--verbose", action="store_true")
     a = ap.parse_args()
     summarise(run(a.split, a.verbose), a.split)

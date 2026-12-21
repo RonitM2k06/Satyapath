@@ -47,9 +47,9 @@ LAYOUT_SHIFT = 0.08            # centre offset (fraction of page width) from the
 SEVERITY = {"colour": 0.7, "structure": 0.6, "issuer": 0.8, "layout": 0.2, "embedding": 0.5}
 
 
-SEAL_BLUR = 1.2
-SEAL_COARSE_BLUR = 1.5   # on the half-size page
-SEAL_COARSE_FLOOR = 0.35
+MATCH_BLUR = 1.2         # light blur before matching: thin rings and fine emblem detail tolerate small scale/offset errors only then
+COARSE_BLUR = 1.5        # same, on the half-size page
+COARSE_FLOOR = 0.35      # coarse NCC needed to be refined at all (the 0.80 test is on the refined match)
 SEAL_ANGLES = (-14, -7, 0, 7, 14)   # the generator rotates seals by up to +-14 degrees; the reference is tried at these
 
 
@@ -192,11 +192,11 @@ def find_matches(img: np.ndarray) -> list[Match]:
     small = cv2.resize(gray, None, fx=COARSE, fy=COARSE, interpolation=cv2.INTER_AREA)
     coarse = []
     for ref in load_refs():
-        ncc, (cx, cy, ct, _), s, _ = _ncc_search(small, ref, SCALES, blur=SEAL_COARSE_BLUR if ref.kind == "seal" else 0.0)
+        ncc, (cx, cy, ct, _), s, _ = _ncc_search(small, ref, SCALES, blur=COARSE_BLUR)
         coarse.append((ncc, ref, s, (cx, cy, ct)))
     out = []
     for kind in ("emblem", "seal"):
-        floor = SEAL_COARSE_FLOOR if kind == "seal" else NCC_FOUND - 0.15
+        floor = COARSE_FLOOR
         cands = sorted((c for c in coarse if c[1].kind == kind and c[0] >= floor), key=lambda c: -c[0])
         if kind == "emblem":
             cands = cands[:2]
@@ -210,11 +210,11 @@ def find_matches(img: np.ndarray) -> list[Match]:
             win = (cx * f - pad, cy * f - pad, (cx + ct) * f * 1.08 + pad, (cy + ct) * f * 1.08 + pad)
             seal = kind == "seal"
             ncc, (x, y, w, h), s, ang = _ncc_search(gray, ref, s0 * (np.geomspace(0.86, 1.16, 13) if seal else np.geomspace(0.93, 1.07, 7)),
-                                                    ref.angles, win, SEAL_BLUR if seal else 0.0)
-            if seal and ncc >= NCC_FOUND - 0.25:   # polish: finer scale and rotation in a tiny window, sharp image
+                                                    ref.angles, win, MATCH_BLUR)
+            if ncc >= NCC_FOUND - 0.25:   # polish: finer scale (and rotation for seals) in a tiny window, sharp image
                 pad = 8
                 ncc, (x, y, w, h), s, ang = _ncc_search(gray, ref, s * np.linspace(0.975, 1.025, 7),
-                                                        tuple(ang + d for d in (-3.5, -1.75, 0, 1.75, 3.5)),
+                                                        tuple(ang + d for d in ((-3.5, -1.75, 0, 1.75, 3.5) if seal else (0,))),
                                                         (x - pad, y - pad, x + w + pad, y + h + pad))
             if ncc >= NCC_FOUND:
                 found.append(Match(ref, (int(x / k), int(y / k), int(w / k), int(h / k)), ncc, s, ang))
