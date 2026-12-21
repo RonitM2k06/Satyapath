@@ -23,16 +23,22 @@ verdict_thresholds:
   needs_review: 40
   strong_tampering: 70
 
-# Pipeline switches. Module A (template match) is off until it is built and evaluated (Phase 5).
+# Pipeline switches. Module A: reference-emblem verification (template matching + colour + SSIM + issuer text).
 modules:
-  A: {enabled: false, use_clip: false}
+  A: {enabled: true, use_clip: false}   # use_clip: optional CLIP embedding check (needs torch + cached weights)
   B: {enabled: true}
   C: {enabled: true}
   D: {enabled: true}
 
-# Fitted fusion model (eval/fit_fusion.py, TUNE split only). score = 100 * sigmoid(intercept + coef . features)
 fusion_model:
   features: ["B", "C", "D", "max_severity"]
   coef: [0.2379, 1.5866, 0.1698, 1.1123]
   intercept: -0.9832
+  fitted_on: "tune (30 files)"
+
+# Fitted fusion model (eval/fit_fusion.py, TUNE split only). score = 100 * sigmoid(intercept + coef . features)
+fusion_model:
+  features: ["A", "B", "C", "D", "max_severity"]
+  coef: [0.5002, 0.2338, 1.5509, 0.1738, 1.12]
+  intercept: -0.9944
   fitted_on: "tune (30 files)"

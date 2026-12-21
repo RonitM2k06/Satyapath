@@ -216,3 +216,16 @@ def list_entities_for_case(conn, case_id: int) -> list[dict]:
 def delete_case(conn, case_id: int) -> None:
     conn.execute("DELETE FROM cases WHERE case_id = ?", (case_id,))
     conn.commit()
+
+
+def update_finding(conn, finding_id: int, *, score: Optional[float] = None, reason: Optional[str] = None,
+                   type: Optional[str] = None) -> None:
+    """Change a finding in place (used when a later module explains an earlier one away; nothing is deleted)."""
+    sets, args = [], []
+    for col, v in (("score", score), ("reason", reason), ("type", type)):
+        if v is not None:
+            sets.append(f"{col} = ?")
+            args.append(v)
+    if sets:
+        conn.execute(f"UPDATE findings SET {', '.join(sets)} WHERE finding_id = ?", (*args, finding_id))
+        conn.commit()

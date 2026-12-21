@@ -61,10 +61,18 @@ python eval/evaluate.py                  # TEST-split metrics -> eval/results.md
 8. **Report**: build the case PDF and download it (hash, verdict, images, findings, officer decisions, custody log, limitations).
 
 ## Metrics (synthetic TEST split, 30 files; fusion fitted on the separate TUNE split)
-From `eval/results.md` (modules B, C, D; flagged = score >= 40): precision 0.71, recall 0.67, F1 0.69, false-alarm rate 0.27, 1.3 s per file on CPU.
+From `eval/results.md` (modules A, B, C, D; flagged = score >= 40): precision 0.71, recall 0.67, F1 0.69, false-alarm rate 0.27, 1.4 s per file on CPU.
 All 9 "Strong signs" verdicts were truly tampered. Weak spots, listed honestly in the report: chat/UPI text edits that leave no pixel or metadata trace,
-the deliberately undetectable `subtle` file, and genuine notices whose emblem trips the noise detector (Module A, reference matching, is the planned fix).
+the deliberately undetectable `subtle` file, and genuine notices whose header rule or seal trips the noise detector (3 of 3 genuine test notices).
 Thirty files is a smoke test, not a benchmark.
+
+## Module A (reference emblems) - what it does and cannot do
+Finds a known emblem from `refs/refs.json` on each page (`cv2.matchTemplate`, multi-scale), then checks colour (recoloured emblem), structure (SSIM),
+the issuer named in the header text vs. the emblem (swapped logo) and layout. A verified emblem lets the pipeline explain away Module B noise/ELA
+findings that lie on it (kept in the case as info notes, never deleted). Limits: only the 8 synthetic references; the issuer check needs the header text
+to be readable (Hindi headers are borderline); it does not examine seals, signatures or rules.
+Optional CLIP embedding check: set `modules.A.use_clip: true` in `config.yaml` after `python scripts/download_models.py`. It is off by default and was **not**
+run or measured in development (torch/CLIP loading was avoided after a machine crash); the code path is unit-tested with a stub embedder only.
 
 ## Layout
 `app/` Streamlit UI · `core/` analysis modules and models · `db/` SQLite schema and store · `refs/` verified reference emblems ·

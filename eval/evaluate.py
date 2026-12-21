@@ -112,7 +112,7 @@ def report(out: list[dict], thr: float) -> str:
           "- 30 synthetic files: every percentage moves by ~3 points per file. Treat these as a smoke test, not a benchmark.",
           "- Forgeries re-saved once at a lower quality, resampled pastes and PDF text edits leave little pixel evidence; "
           "the `subtle` file is designed to be undetectable by forensics alone.",
-          "- Genuine emblems/seals can look unusual to the noise detector (Module A reference matching addresses this).", ""]
+          "- Genuine notices are still the main false-alarm source: Module A explains away noise findings that lie on a verified emblem, but the flagged regions on the test notices are the header rule and the seal, which A does not cover.", ""]
     return "\n".join(L)
 
 

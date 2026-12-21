@@ -317,7 +317,7 @@ def write_refs(emblems: list[Image.Image]) -> None:
         e.save(p)
         x, y, w, h = EMB_BOX
         entries.append({
-            "id": f"emblem_{i:02d}", "name": f"{ISSUERS[i][0]} emblem", "issuer": ISSUERS[i][0],
+            "id": f"emblem_{i:02d}", "name": f"{ISSUERS[i][0]} emblem", "issuer": ISSUERS[i][0], "issuer_hi": HINDI_ISSUERS[i],
             "image": f"refs/emblem_{i:02d}.png", "synthetic": True,
             "expected_layout": {"doc_type": "notice", "page_size_px": list(NOTICE_SIZE),
                                 "bbox_px": [x, y, w, h],

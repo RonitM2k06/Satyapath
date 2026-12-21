@@ -26,10 +26,10 @@ def test_analyse_case_stores_results_and_custody(case):
     assert seen[-1] == (2, 2)
     for f in files:
         r = store.get_result(conn, f.file_id)
-        assert r is not None and set(r.module_scores) == {"B", "C", "D"}
+        assert r is not None and set(r.module_scores) == {"A", "B", "C", "D"}
         assert 0 <= r.score <= 100 and r.verdict
         actions = [c["action"] for c in store.get_custody_log(conn, f.file_id)]
-        assert actions.count("analyse") >= 4   # B, C, D + the pipeline summary
+        assert actions.count("analyse") >= 5   # A, B, C, D + the pipeline summary
 
 
 def test_module_crash_is_logged_and_others_continue(case, monkeypatch):

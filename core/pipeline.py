@@ -100,11 +100,17 @@ def analyse_file(file_id: int, conn, actor: str = "system", modules: Optional[li
             scores[letter] = 0.0
         else:
             scores[letter] = float(res.score)
+    suppressed = 0
+    if "A" in scores and "B" in scores and "A" not in errors and "B" not in errors:
+        from core import template
+        suppressed = template.explain_away_noise(conn, file_id)
+        if suppressed:   # Module B's score is its strongest remaining finding
+            scores["B"] = max((x.score for x in store.list_findings(conn, file_id, "B")), default=0.0)
     findings = store.list_findings(conn, file_id)
     result = fusion.fuse(file_id, scores, findings)
     store.save_result(conn, result)
     store.log_custody(conn, file_id, "analyse", actor, json.dumps(
-        {"stage": "pipeline", "modules": scores, "errors": errors, "seconds": timings,
+        {"stage": "pipeline", "modules": scores, "errors": errors, "noise_findings_explained_by_emblem": suppressed, "seconds": timings,
          "total_seconds": round(time.perf_counter() - t0, 2), "score": result.score, "verdict": result.verdict}))
     return result
 
