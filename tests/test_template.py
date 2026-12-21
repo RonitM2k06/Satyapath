@@ -23,7 +23,7 @@ def test_ssim_identical_and_different():
 
 
 def test_genuine_notice_emblem_is_verified():
-    assert types("notice_genuine_01.jpg") == ["emblem_verified"]
+    assert sorted(types("notice_genuine_01.jpg")) == ["emblem_verified", "seal_verified"]
 
 
 def test_recoloured_emblem_is_flagged():
@@ -32,6 +32,18 @@ def test_recoloured_emblem_is_flagged():
 
 def test_swapped_emblem_is_flagged_by_header_text():
     assert "emblem_issuer_mismatch" in types("notice_swap_02.jpg")
+
+
+def test_certificate_stamp_is_verified_as_a_seal():
+    assert types("cert_genuine_03.jpg") == ["seal_verified"]
+
+
+def test_recoloured_seal_is_flagged():
+    img = load_bgr(SYN / "cert_genuine_03.jpg")
+    hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
+    hsv[380:580, 520:730, 0] = (hsv[380:580, 520:730, 0].astype(int) + 60) % 180      # rotate the stamp's hue
+    out = [d["type"] for d in template.check_page(cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR))]
+    assert "seal_verified" not in out
 
 
 def test_pages_without_emblems_get_no_findings():

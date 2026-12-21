@@ -214,5 +214,187 @@
       ]
     },
     "issuer_hi": "विंध्य पेमेंट्स लिमिटेड"
+  },
+  {
+    "id": "seal_00",
+    "kind": "seal",
+    "name": "Specimen notice seal",
+    "image": "refs/seal_00.png",
+    "synthetic": true,
+    "expected_layout": {
+      "doc_type": "notice",
+      "page_size_px": [
+        794,
+        1123
+      ],
+      "bbox_px": [
+        88,
+        818,
+        164,
+        164
+      ],
+      "bbox_frac": [
+        0.1108,
+        0.7284,
+        0.2065,
+        0.146
+      ]
+    }
+  },
+  {
+    "id": "seal_01",
+    "kind": "seal",
+    "name": "Certificate stamp VERIFIED (red)",
+    "image": "refs/seal_01.png",
+    "synthetic": true,
+    "expected_layout": {
+      "doc_type": "certificate",
+      "page_size_px": [
+        800,
+        600
+      ],
+      "bbox_px": [
+        548,
+        408,
+        154,
+        154
+      ],
+      "bbox_frac": [
+        0.685,
+        0.68,
+        0.1925,
+        0.2567
+      ]
+    }
+  },
+  {
+    "id": "seal_02",
+    "kind": "seal",
+    "name": "Certificate stamp RECEIVED (red)",
+    "image": "refs/seal_02.png",
+    "synthetic": true,
+    "expected_layout": {
+      "doc_type": "certificate",
+      "page_size_px": [
+        800,
+        600
+      ],
+      "bbox_px": [
+        548,
+        408,
+        154,
+        154
+      ],
+      "bbox_frac": [
+        0.685,
+        0.68,
+        0.1925,
+        0.2567
+      ]
+    }
+  },
+  {
+    "id": "seal_03",
+    "kind": "seal",
+    "name": "Certificate stamp APPROVED (red)",
+    "image": "refs/seal_03.png",
+    "synthetic": true,
+    "expected_layout": {
+      "doc_type": "certificate",
+      "page_size_px": [
+        800,
+        600
+      ],
+      "bbox_px": [
+        548,
+        408,
+        154,
+        154
+      ],
+      "bbox_frac": [
+        0.685,
+        0.68,
+        0.1925,
+        0.2567
+      ]
+    }
+  },
+  {
+    "id": "seal_04",
+    "kind": "seal",
+    "name": "Certificate stamp VERIFIED (blue)",
+    "image": "refs/seal_04.png",
+    "synthetic": true,
+    "expected_layout": {
+      "doc_type": "certificate",
+      "page_size_px": [
+        800,
+        600
+      ],
+      "bbox_px": [
+        548,
+        408,
+        154,
+        154
+      ],
+      "bbox_frac": [
+        0.685,
+        0.68,
+        0.1925,
+        0.2567
+      ]
+    }
+  },
+  {
+    "id": "seal_05",
+    "kind": "seal",
+    "name": "Certificate stamp RECEIVED (blue)",
+    "image": "refs/seal_05.png",
+    "synthetic": true,
+    "expected_layout": {
+      "doc_type": "certificate",
+      "page_size_px": [
+        800,
+        600
+      ],
+      "bbox_px": [
+        548,
+        408,
+        154,
+        154
+      ],
+      "bbox_frac": [
+        0.685,
+        0.68,
+        0.1925,
+        0.2567
+      ]
+    }
+  },
+  {
+    "id": "seal_06",
+    "kind": "seal",
+    "name": "Certificate stamp APPROVED (blue)",
+    "image": "refs/seal_06.png",
+    "synthetic": true,
+    "expected_layout": {
+      "doc_type": "certificate",
+      "page_size_px": [
+        800,
+        600
+      ],
+      "bbox_px": [
+        548,
+        408,
+        154,
+        154
+      ],
+      "bbox_frac": [
+        0.685,
+        0.68,
+        0.1925,
+        0.2567
+      ]
+    }
   }
 ]

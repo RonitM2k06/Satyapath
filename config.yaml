@@ -36,9 +36,15 @@ fusion_model:
   intercept: -0.9832
   fitted_on: "tune (30 files)"
 
-# Fitted fusion model (eval/fit_fusion.py, TUNE split only). score = 100 * sigmoid(intercept + coef . features)
 fusion_model:
   features: ["A", "B", "C", "D", "max_severity"]
   coef: [0.5002, 0.2338, 1.5509, 0.1738, 1.12]
   intercept: -0.9944
+  fitted_on: "tune (30 files)"
+
+# Fitted fusion model (eval/fit_fusion.py, TUNE split only). score = 100 * sigmoid(intercept + coef . features)
+fusion_model:
+  features: ["A", "B", "C", "D", "max_severity"]
+  coef: [0.494, 0.3632, 1.4288, 0.1661, 1.346]
+  intercept: -1.013
   fitted_on: "tune (30 files)"

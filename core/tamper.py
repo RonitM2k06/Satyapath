@@ -32,6 +32,11 @@ MIN_SIDE = 2 * BLOCK   # regions thinner than this (rules, underlines) are not p
 MIN_BLOCKS = 4        # a region needs at least this many anomalous blocks
 NOISE_MEDIAN = 5       # median-filter kernel for the noise residual
 NOISE_SIDE = -1        # 0: flag both directions, -1: only blocks that are smoother than expected
+LINE_MAX_ASPECT = 8      # ELA/noise regions more elongated than this are rules/table lines, not paste patches
+LINE_MIN_SIDE = 12       # ...as are regions thinner than this in either direction
+LINE_ON_FRAC = 0.7       # a region whose ink pixels lie >= this fraction on straight strokes is a line artefact
+LINE_KERNEL = 45         # a stroke at least this long (px) in one direction counts as a straight line
+LINE_MIN_INK = 30        # fewer ink pixels than this in a region: nothing to say about lines
 Z_THRESH = {"ela": 6.0, "noise": 8.0}
 Z_SCALE = {"ela": 6.0, "noise": 6.0}   # z above threshold at which a region's score reaches ~0.63
 PNG_PRESAVE_QUALITY = 95
@@ -129,7 +134,30 @@ def _merge_boxes(boxes: list[list[float]], gap: int) -> list[list[float]]:
     return boxes
 
 
-def _regions(z: np.ndarray, mask: np.ndarray, kind: str, shape: tuple[int, int], side: int = 0) -> list[Region]:
+def line_masks(gray: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """(ink, strokes) pixel masks. Ink = clearly darker than the page's median. Strokes = the ink pixels that belong to
+    long straight horizontal/vertical runs (header rules, table lines, underlines): morphological opening with a long
+    1-px kernel, so letters and curved emblem rings never qualify."""
+    ink = (cv2.GaussianBlur(gray, (3, 3), 0) < float(np.median(gray)) - 40).astype(np.uint8)
+    h = cv2.morphologyEx(ink, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, (LINE_KERNEL, 1)))
+    v = cv2.morphologyEx(ink, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, (1, LINE_KERNEL)))
+    return ink, cv2.dilate(np.maximum(h, v), np.ones((3, 3), np.uint8)) & ink
+
+
+def _is_line_region(box: tuple, masks: Optional[tuple]) -> bool:
+    """Thin/elongated boxes, or boxes whose ink is mostly straight strokes, are line artefacts, not pasted patches."""
+    x, y, w, h = box
+    if min(w, h) < LINE_MIN_SIDE or max(w, h) / max(min(w, h), 1) > LINE_MAX_ASPECT:
+        return True
+    if masks is None:
+        return False
+    ink, strokes = masks[0][y:y + h, x:x + w], masks[1][y:y + h, x:x + w]
+    n = int(ink.sum())
+    return n >= LINE_MIN_INK and strokes.sum() >= LINE_ON_FRAC * n
+
+
+def _regions(z: np.ndarray, mask: np.ndarray, kind: str, shape: tuple[int, int], side: int = 0,
+             lines: Optional[tuple] = None) -> list[Region]:
     H, W = shape
     hit = ((np.abs(z) if side == 0 else -z) > Z_THRESH[kind]) & mask
     if not hit.any():
@@ -148,7 +176,10 @@ def _regions(z: np.ndarray, mask: np.ndarray, kind: str, shape: tuple[int, int],
         score = 1.0 - math.exp(-max(zmean - Z_THRESH[kind] + 1.0, 0.0) / Z_SCALE[kind])
         if min(x1 - x0, y1 - y0) < MIN_SIDE:
             continue
-        out.append(Region((int(x0), int(y0), int(x1 - x0), int(y1 - y0)), float(score), float(zmean)))
+        box = (int(x0), int(y0), int(x1 - x0), int(y1 - y0))
+        if _is_line_region(box, lines):
+            continue
+        out.append(Region(box, float(score), float(zmean)))
     out.sort(key=lambda r: -r.score)
     return out
 
@@ -189,7 +220,7 @@ def _drop_banner_regions(regions: list[Region], banner: np.ndarray) -> list[Regi
 
 def _finish(name: str, kind: str, signal: np.ndarray, gray: np.ndarray, note: str = "") -> MapResult:
     z, mask = _norm_z(signal, gray)
-    regions = _regions(z, mask, kind, gray.shape)
+    regions = _regions(z, mask, kind, gray.shape, lines=line_masks(gray))
     score = regions[0].score if regions else 0.0
     return MapResult(name, _heatmap(z, mask, gray.shape, kind), float(score), regions, note)
 
@@ -212,7 +243,8 @@ def noise_residual(img: np.ndarray) -> MapResult:
     res = gray.astype(np.float32) - cv2.medianBlur(gray, NOISE_MEDIAN).astype(np.float32)
     var = _block_mean(res * res) - _block_mean(res) ** 2          # block variance of the residual
     z, mask = _norm_z(np.maximum(var, 0), gray, blocked=True)
-    regions = _drop_banner_regions(_regions(z, mask, "noise", gray.shape, NOISE_SIDE), _banner_blocks(img))
+    regions = _drop_banner_regions(_regions(z, mask, "noise", gray.shape, NOISE_SIDE, lines=line_masks(gray)),
+                                  _banner_blocks(img))
     return MapResult("noise", _heatmap(z, mask, gray.shape, "noise"), float(regions[0].score if regions else 0.0), regions)
 
 

@@ -112,7 +112,7 @@ def report(out: list[dict], thr: float) -> str:
           "- 30 synthetic files: every percentage moves by ~3 points per file. Treat these as a smoke test, not a benchmark.",
           "- Forgeries re-saved once at a lower quality, resampled pastes and PDF text edits leave little pixel evidence; "
           "the `subtle` file is designed to be undetectable by forensics alone.",
-          "- Genuine notices are still the main false-alarm source: Module A explains away noise findings that lie on a verified emblem, but the flagged regions on the test notices are the header rule and the seal, which A does not cover.", ""]
+          "- Genuine notices are still the main false-alarm source. Header rules are now filtered in Module B and seals are verified by Module A (their B scores fell from 0.79-0.85 to 0.43-0.52), but the notices stay just above the flag line: the curvy signature stroke is not a straight line, and Module A's coarse search does not find every fine-detail emblem. `upi_lowq_02` is a JPEG-grid false alarm on a heavily recompressed genuine file. Because these causes were read off this split, any further change needs a fresh held-out set.", ""]
     return "\n".join(L)
 
 

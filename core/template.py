@@ -1,4 +1,4 @@
-"""Module A: reference-emblem verification (template matching, colour histogram, SSIM, issuer text; CLIP optional).
+"""Module A: reference emblem and seal verification (template matching, colour histogram, SSIM, issuer text; CLIP optional).
 
 For every page: find the best match of any reference emblem (refs/refs.json) with cv2.matchTemplate over a range of
 scales (coarse search on a half-size page, then refinement). A page with no match above NCC_FOUND has no emblem as far
@@ -47,14 +47,33 @@ LAYOUT_SHIFT = 0.08            # centre offset (fraction of page width) from the
 SEVERITY = {"colour": 0.7, "structure": 0.6, "issuer": 0.8, "layout": 0.2, "embedding": 0.5}
 
 
+SEAL_BLUR = 1.2
+SEAL_COARSE_BLUR = 1.5   # on the half-size page
+SEAL_COARSE_FLOOR = 0.35
+SEAL_ANGLES = (-14, -7, 0, 7, 14)   # the generator rotates seals by up to +-14 degrees; the reference is tried at these
+
+
 @dataclass
 class Ref:
     id: str
-    issuer: str
+    name: str
+    kind: str                  # "emblem" | "seal"
+    issuer: str                # emblems: issuer name (seals: the seal's name)
     issuer_hi: str
     img: np.ndarray            # BGR on paper, original size
     mask: np.ndarray           # alpha > 0
     frac: tuple                # expected layout (x, y, w, h) as fractions of the page
+
+    @property
+    def angles(self) -> tuple:
+        return SEAL_ANGLES if self.kind == "seal" else (0,)
+
+    def rotated(self, angle: float) -> np.ndarray:
+        if not angle:
+            return self.img
+        h, w = self.img.shape[:2]
+        M = cv2.getRotationMatrix2D((w / 2, h / 2), angle, 1.0)
+        return cv2.warpAffine(self.img, M, (w, h), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_CONSTANT, borderValue=PAPER)
 
 
 @lru_cache(maxsize=1)
@@ -66,7 +85,8 @@ def load_refs() -> list[Ref]:
         rgba = cv2.imdecode(np.fromfile(str(resolve(e["image"])), np.uint8), cv2.IMREAD_UNCHANGED)
         a = (rgba[..., 3:4].astype(np.float32) / 255.0) if rgba.shape[2] == 4 else np.ones(rgba.shape[:2] + (1,), np.float32)
         bgr = (rgba[..., :3] * a + np.array(PAPER, np.float32) * (1 - a)).astype(np.uint8)
-        out.append(Ref(e["id"], e["issuer"], e.get("issuer_hi", ""), bgr, a[..., 0] > 0.5, tuple(e["expected_layout"]["bbox_frac"])))
+        out.append(Ref(e["id"], e["name"], e.get("kind", "emblem"), e.get("issuer", e["name"]), e.get("issuer_hi", ""), bgr,
+                       a[..., 0] > 0.5, tuple(e["expected_layout"]["bbox_frac"])))
     return out
 
 
@@ -115,47 +135,103 @@ class Match:
     ref: Ref
     bbox: tuple            # x, y, w, h in page-image pixels
     ncc: float
-    scale: float           # emblem width / reference-layout width
+    scale: float           # object width / reference-layout width
+    angle: float = 0.0     # reference rotation that matched best (seals)
 
 
-def _ncc_search(gray: np.ndarray, ref: Ref, factor: float, scales) -> tuple[float, tuple, float]:
-    """Best (ncc, (x, y, w, h) at `gray` resolution, scale) of one reference over the scales."""
+def _ncc_search(gray: np.ndarray, ref: Ref, scales, angles=(0,), window=None, blur: float = 0.0) -> tuple[float, tuple, float, float]:
+    """Best (ncc, (x, y, w, h) at `gray` resolution, scale, angle) of one reference over the scales and angles.
+    `window` = (x0, y0, x1, y1) restricts the search to that part of `gray`."""
     base_w = ref.frac[2] * gray.shape[1]
-    rg = cv2.cvtColor(ref.img, cv2.COLOR_BGR2GRAY)
-    best = (-1.0, (0, 0, 0, 0), 1.0)
-    for s in scales:
-        t = int(round(base_w * s))
-        if t < 12 or t >= min(gray.shape[:2]):
-            continue
-        tpl = cv2.resize(rg, (t, t), interpolation=cv2.INTER_AREA)
-        r = cv2.matchTemplate(gray, tpl, cv2.TM_CCOEFF_NORMED)
-        _, mx, _, loc = cv2.minMaxLoc(r)
-        if mx > best[0]:
-            best = (float(mx), (loc[0], loc[1], t, t), float(s))
+    ox, oy = (0, 0)
+    if window:
+        x0, y0, x1, y1 = (max(int(v), 0) for v in window)
+        gray, (ox, oy) = gray[y0:y1, x0:x1], (x0, y0)
+    if blur:   # thin rings and strokes tolerate small scale/offset errors only after a light blur
+        gray = cv2.GaussianBlur(gray, (0, 0), blur)
+    best = (-1.0, (0, 0, 0, 0), 1.0, 0.0)
+    for ang in angles:
+        rg = cv2.cvtColor(ref.rotated(ang), cv2.COLOR_BGR2GRAY)
+        if blur:
+            rg = cv2.GaussianBlur(rg, (0, 0), blur)
+        for s in scales:
+            t = int(round(base_w * s))
+            if t < 12 or t >= min(gray.shape[:2]):
+                continue
+            tpl = cv2.resize(rg, (t, t), interpolation=cv2.INTER_AREA)
+            r = cv2.matchTemplate(gray, tpl, cv2.TM_CCOEFF_NORMED)
+            _, mx, _, loc = cv2.minMaxLoc(r)
+            if mx > best[0]:
+                best = (float(mx), (loc[0] + ox, loc[1] + oy, t, t), float(s), float(ang))
     return best
 
 
-def find_emblem(img: np.ndarray) -> Optional[Match]:
-    """Best reference-emblem match on a page image, or None if nothing reaches NCC_FOUND."""
+def _iou(a, b) -> float:
+    iw, ih = min(a[0] + a[2], b[0] + b[2]) - max(a[0], b[0]), min(a[1] + a[3], b[1] + b[3]) - max(a[1], b[1])
+    return 0.0 if iw <= 0 or ih <= 0 else iw * ih / (a[2] * a[3] + b[2] * b[3] - iw * ih)
+
+
+def _match_colour_distance(img: np.ndarray, m: Match) -> float:
+    x, y, w, h = m.bbox
+    crop = img[max(y, 0):y + h, max(x, 0):x + w]
+    if crop.size == 0:
+        return 1.0
+    return colour_distance(cv2.resize(crop, (CMP, CMP), interpolation=cv2.INTER_AREA),
+                           cv2.resize(m.ref.rotated(m.angle), (CMP, CMP), interpolation=cv2.INTER_AREA))
+
+
+def find_matches(img: np.ndarray) -> list[Match]:
+    """The best match of each kind of reference ("emblem", "seal") on a page image that reaches NCC_FOUND.
+    Coarse pass (upright references, half-size page), then refinement in a small window around the coarse hit
+    (seals also over rotations). Seal variants that match equally well are told apart by colour."""
     H, W = img.shape[:2]
     k = WORK_W / W
     page = cv2.resize(img, None, fx=k, fy=k, interpolation=cv2.INTER_AREA) if k < 1 else img
     k = page.shape[1] / W
     gray = cv2.cvtColor(page, cv2.COLOR_BGR2GRAY)
     small = cv2.resize(gray, None, fx=COARSE, fy=COARSE, interpolation=cv2.INTER_AREA)
-    cands = []
+    coarse = []
     for ref in load_refs():
-        ncc, _, s = _ncc_search(small, ref, COARSE, SCALES)
-        cands.append((ncc, ref, s))
-    cands.sort(key=lambda c: -c[0])
-    best: Optional[Match] = None
-    for ncc0, ref, s0 in cands[:2]:          # refine the two best coarse candidates at full working resolution
-        if ncc0 < NCC_FOUND - 0.15:
-            break
-        ncc, (x, y, w, h), s = _ncc_search(gray, ref, 1.0, s0 * np.geomspace(0.93, 1.07, 7))
-        if best is None or ncc > best.ncc:
-            best = Match(ref, (int(x / k), int(y / k), int(w / k), int(h / k)), ncc, s)
-    return best if best and best.ncc >= NCC_FOUND else None
+        ncc, (cx, cy, ct, _), s, _ = _ncc_search(small, ref, SCALES, blur=SEAL_COARSE_BLUR if ref.kind == "seal" else 0.0)
+        coarse.append((ncc, ref, s, (cx, cy, ct)))
+    out = []
+    for kind in ("emblem", "seal"):
+        floor = SEAL_COARSE_FLOOR if kind == "seal" else NCC_FOUND - 0.15
+        cands = sorted((c for c in coarse if c[1].kind == kind and c[0] >= floor), key=lambda c: -c[0])
+        if kind == "emblem":
+            cands = cands[:2]
+        elif cands:   # all seals share one ring/star layout: localise once, then try every seal reference at that spot
+            _, _, s_top, loc_top = cands[0]
+            cands = [(c[0], c[1], s_top, loc_top) for c in coarse if c[1].kind == "seal"]
+        found: list[Match] = []
+        for ncc0, ref, s0, (cx, cy, ct) in cands:
+            f = 1.0 / COARSE
+            pad = max(24, int(0.15 * ct * f))
+            win = (cx * f - pad, cy * f - pad, (cx + ct) * f * 1.08 + pad, (cy + ct) * f * 1.08 + pad)
+            seal = kind == "seal"
+            ncc, (x, y, w, h), s, ang = _ncc_search(gray, ref, s0 * (np.geomspace(0.86, 1.16, 13) if seal else np.geomspace(0.93, 1.07, 7)),
+                                                    ref.angles, win, SEAL_BLUR if seal else 0.0)
+            if seal and ncc >= NCC_FOUND - 0.25:   # polish: finer scale and rotation in a tiny window, sharp image
+                pad = 8
+                ncc, (x, y, w, h), s, ang = _ncc_search(gray, ref, s * np.linspace(0.975, 1.025, 7),
+                                                        tuple(ang + d for d in (-3.5, -1.75, 0, 1.75, 3.5)),
+                                                        (x - pad, y - pad, x + w + pad, y + h + pad))
+            if ncc >= NCC_FOUND:
+                found.append(Match(ref, (int(x / k), int(y / k), int(w / k), int(h / k)), ncc, s, ang))
+        if not found:
+            continue
+        found.sort(key=lambda m: -m.ncc)
+        top = found[0]
+        if kind == "seal":     # equally good structural matches at the same place: prefer the one whose colours agree
+            same = [m for m in found if m.ncc >= top.ncc - 0.05 and _iou(m.bbox, top.bbox) > 0.5]
+            top = min(same, key=lambda m: _match_colour_distance(img, m))
+        out.append(top)
+    return out
+
+
+def find_emblem(img: np.ndarray) -> Optional[Match]:
+    """Best reference-emblem match on a page image, or None."""
+    return next((m for m in find_matches(img) if m.ref.kind == "emblem"), None)
 
 
 def _norm(s: str) -> str:
@@ -166,7 +242,7 @@ def issuer_from_text(words: list[str]) -> tuple[Optional[Ref], float]:
     """Issuer (reference) whose name is best readable in the OCR words, with its token coverage; (None, 0) if unclear."""
     toks = [t for w in words for t in _norm(w).split() if len(t) > 1]
     scored = []
-    for ref in load_refs():
+    for ref in (r for r in load_refs() if r.kind == "emblem"):
         cov = 0.0
         for name in (ref.issuer, ref.issuer_hi):
             nt = [t for t in _norm(name).split() if len(t) > 1]
@@ -219,18 +295,24 @@ CLIP_MIN_COS = 0.80
 
 # ---- per-page analysis -------------------------------------------------------------------------------
 def check_page(img: np.ndarray, use_clip: bool = False, embed=None) -> list[dict]:
-    """Findings (dicts: type, score, reason, bbox, ref) for one page; [] when no known emblem is on it."""
-    m = find_emblem(img)
-    if m is None:
-        return []
+    """Findings (dicts: type, score, reason, bbox, ref) for one page; [] when no known emblem or seal is on it."""
+    out = []
+    for m in find_matches(img):
+        out += check_match(img, m, use_clip, embed)
+    return out
+
+
+def check_match(img: np.ndarray, m: Match, use_clip: bool = False, embed=None) -> list[dict]:
+    kind, name = m.ref.kind, m.ref.issuer
     H, W = img.shape[:2]
     x, y, w, h = m.bbox
     x0, y0 = max(x, 0), max(y, 0)
     crop = img[y0:y0 + h, x0:x0 + w]
     if crop.size == 0:
         return []
+    ref_img = m.ref.rotated(m.angle)
     cmp_ = cv2.resize(crop, (CMP, CMP), interpolation=cv2.INTER_AREA)
-    ref_ = cv2.resize(m.ref.img, (CMP, CMP), interpolation=cv2.INTER_AREA)
+    ref_ = cv2.resize(ref_img, (CMP, CMP), interpolation=cv2.INTER_AREA)
     cd = colour_distance(cmp_, ref_)
     ss = ssim(cv2.cvtColor(cmp_, cv2.COLOR_BGR2GRAY), cv2.cvtColor(ref_, cv2.COLOR_BGR2GRAY))
     box = (x, y, w, h)
@@ -238,44 +320,46 @@ def check_page(img: np.ndarray, use_clip: bool = False, embed=None) -> list[dict
     out, ok = [], True
     if cd > HIST_BAD:
         ok = False
-        out.append(dict(type="emblem_colour_mismatch", score=SEVERITY["colour"] * min(1.0, 0.5 + cd), bbox=box, ref=m.ref.id,
-                        reason=f"The emblem matches the shape of the {m.ref.issuer} reference emblem but its colours differ from it "
-                               f"(colour distance {cd:.2f} > {HIST_BAD}); a recoloured emblem can indicate editing."))
+        out.append(dict(type=f"{kind}_colour_mismatch", score=SEVERITY["colour"] * min(1.0, 0.5 + cd), bbox=box, ref=m.ref.id,
+                        reason=f"The {kind} matches the shape of the reference \"{name}\" but its colours differ from it "
+                               f"(colour distance {cd:.2f} > {HIST_BAD}); a recoloured {kind} can indicate editing."))
     if ss < SSIM_BAD:
         ok = False
-        out.append(dict(type="emblem_structure_mismatch", score=SEVERITY["structure"] * min(1.0, (SSIM_BAD - ss) / 0.3 + 0.5), bbox=box, ref=m.ref.id,
-                        reason=f"The emblem region differs structurally from the {m.ref.issuer} reference emblem (SSIM {ss:.2f} < {SSIM_BAD}); "
+        out.append(dict(type=f"{kind}_structure_mismatch", score=SEVERITY["structure"] * min(1.0, (SSIM_BAD - ss) / 0.3 + 0.5), bbox=box, ref=m.ref.id,
+                        reason=f"The {kind} region differs structurally from the reference \"{name}\" (SSIM {ss:.2f} < {SSIM_BAD}); "
                                f"it may have been redrawn or altered."))
     issuer, cov = None, 0.0
-    try:
-        issuer, cov = issuer_from_text(header_words(img))
-    except Exception as e:  # noqa: BLE001 - no OCR: skip the issuer check
-        log.warning("issuer check skipped: %s", e)
-    if issuer is not None and issuer.id != m.ref.id:
-        ok = False
-        out.append(dict(type="emblem_issuer_mismatch", score=SEVERITY["issuer"], bbox=box, ref=m.ref.id,
-                        reason=f"The header text names {issuer.issuer} but the emblem is the reference emblem of {m.ref.issuer}; "
-                               f"an emblem from another issuer can indicate a swapped logo."))
+    if kind == "emblem":
+        try:
+            issuer, cov = issuer_from_text(header_words(img))
+        except Exception as e:  # noqa: BLE001 - no OCR: skip the issuer check
+            log.warning("issuer check skipped: %s", e)
+        if issuer is not None and issuer.id != m.ref.id:
+            ok = False
+            out.append(dict(type="emblem_issuer_mismatch", score=SEVERITY["issuer"], bbox=box, ref=m.ref.id,
+                            reason=f"The header text names {issuer.issuer} but the emblem is the reference emblem of {m.ref.issuer}; "
+                                   f"an emblem from another issuer can indicate a swapped logo."))
     ex, ey = (m.ref.frac[0] + m.ref.frac[2] / 2) * W, (m.ref.frac[1] + m.ref.frac[3] / 2) * H
     shift = float(np.hypot(x + w / 2 - ex, y + h / 2 - ey) / W)
     if shift > LAYOUT_SHIFT:
-        out.append(dict(type="emblem_layout_shift", score=SEVERITY["layout"], bbox=box, ref=m.ref.id,
-                        reason=f"The emblem sits {shift * 100:.0f}% of the page width away from where the {m.ref.issuer} template places it."))
+        out.append(dict(type=f"{kind}_layout_shift", score=SEVERITY["layout"], bbox=box, ref=m.ref.id,
+                        reason=f"The {kind} \"{name}\" sits {shift * 100:.0f}% of the page width away from where the template places it."))
     if use_clip:
         try:
-            e1, e2 = (embed or clip_embed)(crop), (embed or clip_embed)(m.ref.img)
+            e1, e2 = (embed or clip_embed)(crop), (embed or clip_embed)(ref_img)
             cos = float(np.dot(e1, e2))
             metrics += f", CLIP cosine {cos:.2f}"
             if cos < CLIP_MIN_COS:
                 ok = False
-                out.append(dict(type="emblem_embedding_mismatch", score=SEVERITY["embedding"], bbox=box, ref=m.ref.id,
-                                reason=f"CLIP embedding of the emblem differs from the {m.ref.issuer} reference (cosine {cos:.2f} < {CLIP_MIN_COS})."))
+                out.append(dict(type=f"{kind}_embedding_mismatch", score=SEVERITY["embedding"], bbox=box, ref=m.ref.id,
+                                reason=f"CLIP embedding of the {kind} differs from the reference \"{name}\" (cosine {cos:.2f} < {CLIP_MIN_COS})."))
         except Exception as e:  # noqa: BLE001
             log.warning("CLIP check skipped: %s", e)
     if ok:
-        out.append(dict(type="emblem_verified", score=0.0, bbox=box, ref=m.ref.id,
-                        reason=f"[INFO] Emblem verified against the {m.ref.issuer} reference ({metrics}"
-                               + (f"; header text names the same issuer" if issuer is not None else "; issuer text not readable") + ")."))
+        out.append(dict(type=f"{kind}_verified", score=0.0, bbox=box, ref=m.ref.id,
+                        reason=f"[INFO] {kind.capitalize()} verified against the reference \"{name}\" ({metrics}"
+                               + ("; header text names the same issuer" if issuer is not None else
+                                  ("; issuer text not readable" if kind == "emblem" else "")) + ")."))
     return out
 
 
@@ -306,7 +390,7 @@ def analyse(file_id: int, conn=None, actor: str = "system", use_clip: Optional[b
 def explain_away_noise(conn, file_id: int) -> int:
     """Turn Module B noise/ELA findings that lie on a verified emblem into info notes (score 0). Returns how many.
     Nothing is deleted; the original reason is kept in the note. Copy-move and JPEG-grid findings are never touched."""
-    ver = [x for x in store.list_findings(conn, file_id, "A") if x.type == "emblem_verified" and x.bbox]
+    ver = [x for x in store.list_findings(conn, file_id, "A") if x.type.endswith("_verified") and x.bbox]
     n = 0
     for b in store.list_findings(conn, file_id, "B"):
         if b.type not in ("noise_inconsistency", "ela_region") or not b.bbox or b.score <= 0:
@@ -318,8 +402,8 @@ def explain_away_noise(conn, file_id: int) -> int:
             vx, vy, vw, vh = v.bbox
             iw, ih = min(bx + bw, vx + vw) - max(bx, vx), min(by + bh, vy + vh) - max(by, vy)
             if iw > 0 and ih > 0 and iw * ih >= 0.5 * bw * bh:
-                store.update_finding(conn, b.finding_id, score=0.0, reason="[INFO] Explained by a verified reference emblem (Module A): "
-                                     "the unusual noise/compression statistics lie on a genuine emblem. Original note: " + b.reason)
+                store.update_finding(conn, b.finding_id, score=0.0, reason="[INFO] Explained by a verified reference emblem or seal (Module A): "
+                                     "the unusual noise/compression statistics lie on a genuine emblem/seal. Original note: " + b.reason)
                 n += 1
                 break
     return n

@@ -258,3 +258,34 @@ def test_analyse_stores_linked_copy_move_findings(env):
     t = next(x for x in tgt if x.type == "copy_move")
     s = next(x for x in tgt if x.type == "copy_move_source")
     assert t.bbox != s.bbox and str(t.finding_id) in s.reason and "duplicates another part" in t.reason
+
+
+# ---- line structures must not be reported as pasted regions -------------------------------------
+def test_header_rule_is_not_a_noise_or_ela_region():
+    import cv2
+    import numpy as np
+    from core import tamper
+    rng = np.random.default_rng(3)
+    img = np.full((600, 800, 3), 250, np.uint8)
+    cv2.putText(img, "NOTICE OF HEARING", (200, 80), cv2.FONT_HERSHEY_SIMPLEX, 1.4, (30, 30, 30), 3)
+    cv2.line(img, (60, 130), (740, 130), (90, 40, 20), 3)                   # header rule
+    for y in range(180, 520, 40):
+        cv2.putText(img, "Lorem ipsum dolor sit amet consectetur adipiscing", (60, y), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (40, 40, 40), 1)
+    img = cv2.add(img, rng.integers(0, 3, img.shape, dtype=np.uint8))
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    ink, strokes = tamper.line_masks(gray)
+    assert strokes[128:133, 100:700].mean() > 0.9                           # the rule is a stroke
+    assert strokes[60:90, 200:600].sum() < 0.1 * ink[60:90, 200:600].sum()   # letters are not
+    assert tamper._is_line_region((60, 100, 680, 48), (ink, strokes))         # elongated box
+    assert tamper._is_line_region((60, 124, 200, 14), (ink, strokes))         # thinner than 12 px or mostly stroke
+    assert not tamper._is_line_region((190, 40, 420, 60), (ink, strokes))     # a text-block-sized box with letters only
+
+
+def test_emblem_sized_region_is_not_a_line_region():
+    import numpy as np
+    from core import tamper
+    ink = np.zeros((300, 300), np.uint8)
+    strokes = np.zeros((300, 300), np.uint8)
+    ink[40:200, 40:200] = 1
+    strokes[100:104, 40:200] = 1                                              # one rule through a filled emblem-like blob
+    assert not tamper._is_line_region((32, 32, 176, 176), (ink, strokes))

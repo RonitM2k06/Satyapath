@@ -325,6 +325,34 @@ def write_refs(emblems: list[Image.Image]) -> None:
                                               round(w / NOTICE_SIZE[0], 4), round(h / NOTICE_SIZE[1], 4)]},
         })
     (REFS / "refs.json").write_text(json.dumps(entries, indent=2, ensure_ascii=False), encoding="utf-8")
+    write_seal_refs()
+
+
+def seal_refs() -> list[dict]:
+    """Reference seals (kind "seal"): the notice seal and the six certificate stamps (2 colours x 3 texts). Positions are where
+    the generators place them (before their random +-14 degree rotation)."""
+    specs = [("Specimen notice seal", seal_layer(80, (110, 40, 130)), "notice", NOTICE_SIZE, (170 - 82, 900 - 82))]
+    for col, cn in (((170, 30, 40), "red"), ((30, 50, 150), "blue")):
+        for t in ("VERIFIED", "RECEIVED", "APPROVED"):
+            specs.append((f"Certificate stamp {t} ({cn})", seal_layer(75, col, t), "certificate", CERT_SIZE,
+                          (STAMP_BOX[0] + 85 - 77, STAMP_BOX[1] + 85 - 77)))
+    out = []
+    for i, (name, lay, doc, size, (x, y)) in enumerate(specs):
+        w, h = lay.size
+        out.append({"id": f"seal_{i:02d}", "kind": "seal", "name": name, "image": f"refs/seal_{i:02d}.png", "synthetic": True,
+                    "expected_layout": {"doc_type": doc, "page_size_px": list(size), "bbox_px": [x, y, w, h],
+                                        "bbox_frac": [round(x / size[0], 4), round(y / size[1], 4), round(w / size[0], 4), round(h / size[1], 4)]},
+                    "_layer": lay})
+    return out
+
+
+def write_seal_refs() -> None:
+    """Add (or replace) the seal entries in refs/refs.json and write their PNGs. Does not touch emblems or the dataset."""
+    entries = [e for e in json.loads((REFS / "refs.json").read_text(encoding="utf-8")) if e.get("kind", "emblem") != "seal"]
+    for e in seal_refs():
+        e.pop("_layer").save(REFS / Path(e["image"]).name)
+        entries.append(e)
+    (REFS / "refs.json").write_text(json.dumps(entries, indent=2, ensure_ascii=False), encoding="utf-8")
 
 
 # --------------------------------------------------------------------------- UPI screenshot
@@ -486,7 +514,8 @@ def draw_signature(d, box, rng):
     d.line(pts, fill=(25, 40, 120), width=3, joint="curve")
 
 
-def draw_seal(img, cx, cy, r, color, rng, text="SPECIMEN"):
+def seal_layer(r, color, text="SPECIMEN"):
+    """The unrotated seal as an RGBA layer (also the reference image written to refs/)."""
     lay = Image.new("RGBA", (2 * r + 4, 2 * r + 4), (0, 0, 0, 0))
     d = ImageDraw.Draw(lay)
     c = r + 2
@@ -498,7 +527,11 @@ def draw_seal(img, cx, cy, r, color, rng, text="SPECIMEN"):
         pts.append((c + rr * math.cos(i * math.pi / 5 - math.pi / 2), c - r * 0.18 + rr * math.sin(i * math.pi / 5 - math.pi / 2)))
     d.polygon(pts, fill=color + (255,))
     d.text((c, c + r * 0.38), text, font=F("bold", max(12, r // 5)), fill=color + (255,), anchor="mm")
-    lay = lay.rotate(rng.uniform(-14, 14), resample=Image.BICUBIC)
+    return lay
+
+
+def draw_seal(img, cx, cy, r, color, rng, text="SPECIMEN"):
+    lay = seal_layer(r, color, text).rotate(rng.uniform(-14, 14), resample=Image.BICUBIC)
     img.paste(lay, (cx - r - 2, cy - r - 2), lay)
 
 

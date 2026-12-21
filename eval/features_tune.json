@@ -4,13 +4,13 @@
   "y": 1,
   "type": "copy_move",
   "module_scores": {
-   "A": 0.0,
+   "A": 0.2,
    "B": 0.7407597393541085,
    "C": 0.9,
    "D": 0.0
   },
   "max_severity": 0.8,
-  "seconds": 1.66
+  "seconds": 2.17
  },
  {
   "file": "cert_copymove_04.jpg",
@@ -23,7 +23,7 @@
    "D": 0.0
   },
   "max_severity": 0.8,
-  "seconds": 1.29
+  "seconds": 1.89
  },
  {
   "file": "cert_copymove_05.jpg",
@@ -36,7 +36,7 @@
    "D": 0.0
   },
   "max_severity": 0.8,
-  "seconds": 1.28
+  "seconds": 1.84
  },
  {
   "file": "cert_genuine_03.jpg",
@@ -49,7 +49,7 @@
    "D": 0.0
   },
   "max_severity": 0.0,
-  "seconds": 1.24
+  "seconds": 1.84
  },
  {
   "file": "cert_lowq_01.jpg",
@@ -62,7 +62,7 @@
    "D": 0.0
   },
   "max_severity": 0.0,
-  "seconds": 1.24
+  "seconds": 1.7
  },
  {
   "file": "chat_edit_02.jpg",
@@ -75,7 +75,7 @@
    "D": 0.0
   },
   "max_severity": 0.8,
-  "seconds": 1.07
+  "seconds": 1.49
  },
  {
   "file": "chat_edit_04.jpg",
@@ -88,7 +88,7 @@
    "D": 0.0
   },
   "max_severity": 0.8,
-  "seconds": 1.03
+  "seconds": 1.42
  },
  {
   "file": "chat_genuine_01.jpg",
@@ -101,7 +101,7 @@
    "D": 0.0
   },
   "max_severity": 0.0,
-  "seconds": 1.0
+  "seconds": 1.35
  },
  {
   "file": "chat_genuine_02.jpg",
@@ -114,7 +114,7 @@
    "D": 0.0
   },
   "max_severity": 0.0,
-  "seconds": 1.02
+  "seconds": 1.29
  },
  {
   "file": "chat_genuine_03.jpg",
@@ -127,7 +127,7 @@
    "D": 0.0
   },
   "max_severity": 0.0,
-  "seconds": 1.01
+  "seconds": 1.45
  },
  {
   "file": "chat_subtle_01.jpg",
@@ -140,7 +140,7 @@
    "D": 0.0
   },
   "max_severity": 0.0,
-  "seconds": 1.0
+  "seconds": 1.4
  },
  {
   "file": "notice_genuine_01.jpg",
@@ -148,12 +148,12 @@
   "type": "none",
   "module_scores": {
    "A": 0.0,
-   "B": 0.8923,
+   "B": 0.0,
    "C": 0.0,
    "D": 0.0
   },
-  "max_severity": 0.8923,
-  "seconds": 2.45
+  "max_severity": 0.0,
+  "seconds": 3.5
  },
  {
   "file": "notice_genuine_05.jpg",
@@ -166,7 +166,7 @@
    "D": 0.0
   },
   "max_severity": 0.5164,
-  "seconds": 2.85
+  "seconds": 3.59
  },
  {
   "file": "notice_lowq_01.jpg",
@@ -179,7 +179,7 @@
    "D": 0.0
   },
   "max_severity": 0.0,
-  "seconds": 2.2
+  "seconds": 2.48
  },
  {
   "file": "notice_recolour_01.jpg",
@@ -187,12 +187,12 @@
   "type": "emblem_recolour",
   "module_scores": {
    "A": 0.7,
-   "B": 0.8630872534078213,
+   "B": 0.8631,
    "C": 0.9,
    "D": 0.0
   },
   "max_severity": 0.8631,
-  "seconds": 2.49
+  "seconds": 3.22
  },
  {
   "file": "notice_swap_02.jpg",
@@ -200,12 +200,12 @@
   "type": "emblem_swap",
   "module_scores": {
    "A": 0.8,
-   "B": 0.8153227084233873,
+   "B": 0.4694894864385858,
    "C": 0.0,
    "D": 0.0
   },
-  "max_severity": 0.8153,
-  "seconds": 2.48
+  "max_severity": 0.8,
+  "seconds": 3.26
  },
  {
   "file": "notice_swap_03.jpg",
@@ -213,12 +213,12 @@
   "type": "emblem_swap",
   "module_scores": {
    "A": 0.8,
-   "B": 0.4512303810824364,
+   "B": 0.22119921692859512,
    "C": 0.92,
    "D": 0.0
   },
   "max_severity": 0.8,
-  "seconds": 2.77
+  "seconds": 3.57
  },
  {
   "file": "pdf_genuine_03.pdf",
@@ -231,7 +231,7 @@
    "D": 0.0
   },
   "max_severity": 0.2,
-  "seconds": 0.91
+  "seconds": 1.52
  },
  {
   "file": "pdf_genuine_04.pdf",
@@ -244,7 +244,7 @@
    "D": 0.0
   },
   "max_severity": 0.2,
-  "seconds": 0.89
+  "seconds": 1.52
  },
  {
   "file": "pdf_incremental_02.pdf",
@@ -257,7 +257,7 @@
    "D": 0.8
   },
   "max_severity": 0.8,
-  "seconds": 0.89
+  "seconds": 1.51
  },
  {
   "file": "pdf_incremental_04.pdf",
@@ -270,7 +270,7 @@
    "D": 0.0
   },
   "max_severity": 0.8,
-  "seconds": 0.89
+  "seconds": 1.55
  },
  {
   "file": "upi_edit_02.jpg",
@@ -283,7 +283,7 @@
    "D": 0.0
   },
   "max_severity": 0.0,
-  "seconds": 1.2
+  "seconds": 1.54
  },
  {
   "file": "upi_edit_05.jpg",
@@ -296,7 +296,7 @@
    "D": 0.0
   },
   "max_severity": 0.8,
-  "seconds": 1.22
+  "seconds": 1.49
  },
  {
   "file": "upi_edit_06.jpg",
@@ -309,7 +309,7 @@
    "D": 0.0
   },
   "max_severity": 0.9888,
-  "seconds": 1.21
+  "seconds": 1.48
  },
  {
   "file": "upi_edit_08.jpg",
@@ -322,7 +322,7 @@
    "D": 0.0
   },
   "max_severity": 0.0,
-  "seconds": 1.29
+  "seconds": 1.49
  },
  {
   "file": "upi_genuine_02.jpg",
@@ -335,7 +335,7 @@
    "D": 0.0
   },
   "max_severity": 0.0,
-  "seconds": 1.2
+  "seconds": 1.45
  },
  {
   "file": "upi_genuine_03.jpg",
@@ -348,7 +348,7 @@
    "D": 0.0
   },
   "max_severity": 0.0,
-  "seconds": 1.27
+  "seconds": 1.54
  },
  {
   "file": "upi_genuine_04.jpg",
@@ -361,7 +361,7 @@
    "D": 0.0
   },
   "max_severity": 0.0,
-  "seconds": 1.17
+  "seconds": 1.41
  },
  {
   "file": "upi_genuine_08.jpg",
@@ -374,7 +374,7 @@
    "D": 0.0
   },
   "max_severity": 0.0,
-  "seconds": 1.19
+  "seconds": 1.47
  },
  {
   "file": "upi_lowq_01.jpg",
@@ -387,6 +387,6 @@
    "D": 0.0
   },
   "max_severity": 0.6151,
-  "seconds": 1.23
+  "seconds": 1.51
  }
 ]
