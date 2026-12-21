@@ -54,3 +54,27 @@ fusion_model:
   coef: [0.7425, 0.1674, 1.8107, 0.3055, 1.5131]
   intercept: -1.0028
   fitted_on: "tune+dev (60 files)"
+
+# Sign-in (demo accounts). Hashes are salted PBKDF2-SHA256; regenerate with scripts/make_demo_accounts.py.
+# demo_password is shown on the login page on purpose: these are demo accounts, not real credentials.
+auth:
+  demo_password: "satyapath-demo"
+  accounts:
+    - username: officer
+      name: "SI Rajesh Sharma"
+      title: "Investigating Officer"
+      role: officer
+      salt: 96dbe72920fb1336503c3d625a63355c
+      hash: fed3e3bc446150b96359a21327735b67d0e39f46e596a4925b18907f477ff8e8
+    - username: supervisor
+      name: "Insp. Meera Nair"
+      title: "Cyber Cell Supervisor"
+      role: supervisor
+      salt: ab212e55c120de64e3f546f9b7aa50b7
+      hash: 2fb96572585473cf458ae17808f029d3db5412556b4408d90f6b2e6dc170284f
+    - username: auditor
+      name: "Adv. Kabir Rao"
+      title: "Read-only auditor"
+      role: viewer
+      salt: b1b4e5d411907cc0bd818bf8cbf49bcd
+      hash: ebd87e98f627c66be81ebed4a540f520bddc27ba8a88a2077943edba8680d911

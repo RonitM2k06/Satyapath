@@ -43,11 +43,12 @@ def main():
         if ws.exists() and ws.resolve().parent == ROOT:   # only ever remove <repo>/<workspace>
             shutil.rmtree(ws)
     conn = store.connect(db)
-    cid = store.create_case(conn, "Demo Case 01", "Demo Officer")
+    officer = (cfg.get("auth", {}).get("accounts") or [{"name": "Demo Officer"}])[0]["name"]   # the officer demo account signs in as this
+    cid = store.create_case(conn, "Demo Case 01", officer)
     print(f"free RAM {pipeline.free_ram_mb()} MB; case #{cid}")
-    new = intake.ingest(cid, [ROOT / "data" / "synthetic" / n for n in DEMO_FILES], "Demo Officer", conn=conn)
+    new = intake.ingest(cid, [ROOT / "data" / "synthetic" / n for n in DEMO_FILES], officer, conn=conn)
     print(f"ingested {len(new)} files")
-    res = pipeline.analyse_case(cid, conn=conn, actor="Demo Officer",
+    res = pipeline.analyse_case(cid, conn=conn, actor=officer,
                                 progress=lambda d, t, m: print(f"[{d}/{t}] {m}", flush=True) if m.endswith("done") else None)
     print(f"\n{'file':<28}{'score':>6}  verdict")
     for r in sorted(res, key=lambda r: -r.score):

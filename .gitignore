@@ -10,3 +10,5 @@ workspace/
 .pytest_cache/
 eval/*.png
 eval/results.partial.json
+design/*.log
+design/*.err

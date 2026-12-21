@@ -50,8 +50,20 @@ python eval/evaluate.py                  # held-out metrics -> eval/results.md (
 ```
 `demo_reset.bat` deletes `data/satyapath.db` and `workspace/` - do not run it on real cases.
 
+## Sign-in and demo accounts
+The UI starts at a login page. Three demo accounts (officer, supervisor, read-only auditor) are listed on that page with their username and demo
+password; click **Use this account**, then **Sign in**. Officer and supervisor can upload, decide and export; the auditor can only look. The signed-in
+user's name is the actor written to the chain of custody. Accounts live in `config.yaml` under `auth:` as salted PBKDF2 hashes; regenerate or change
+the demo password with `python scripts/make_demo_accounts.py [--password TEXT]`. This is demo-grade access control for a single machine, not a
+security boundary. Sessions last until the tab is closed.
+
+## Design system
+`app/theme.py` (tokens + global CSS), `app/components.py` (page header, cards, stat tiles, verdict badges, module chips, finding rows, custody timeline),
+`app/ui.py` (sidebar, page scaffold). Navy and saffron palette, Inter if installed (else Segoe UI / system-ui; drop `Inter.woff2` into `app/static/fonts/`
+for an offline copy). Screenshots of every page are in `design/screens/`.
+
 ## Demo script (about 5 minutes)
-1. **Home**: open *Demo Case 01*. Type an officer name in the sidebar (it is written to the custody log).
+1. **Sign in** as the officer demo account, then **Home**: open *Demo Case 01*.
 2. **Triage**: 10 files sorted by score, verdict badges (red / amber / green). Say: "AI-assisted, the officer decides". Filter to *Strong signs*.
 3. **Review** `cert_copymove_03.jpg`: the cloned stamp is boxed; switch **View** to *Heatmap overlay* (Copy-move). Read the finding's plain-language reason. **Accept** with a note.
 4. **Review** `pdf_incremental_02.pdf`: no pixel trace, but metadata (Module C) and text (Module D) flag a PDF edited after creation. Accept.

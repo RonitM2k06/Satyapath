@@ -1,4 +1,4 @@
-"""Review: original vs heatmap overlay, findings with bbox highlight, Accept/Reject/Correct, hash verification."""
+"""Review: image viewer (original / heatmap overlay, finding boxes) + verdict, findings by module, decisions, integrity, custody."""
 import json
 import sys
 from pathlib import Path
@@ -7,124 +7,154 @@ sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve
 
 import streamlit as st
 
+import auth
+import components as C
 import ui
 from core import intake, render
 from core.models import Review
 from db import store
 
-ui.header("Review", "Check each finding against the evidence and record your decision")
-c, case, officer = ui.sidebar()
+c, case, officer = ui.page("Review", "Check each finding against the evidence, then record your decision")
 ui.require_case(case)
 
 files = store.list_files(c, case.case_id)
 if not files:
-    st.info("No files yet. Upload evidence first.")
+    C.empty_state("search_off", "Nothing to review", "Upload evidence to this case first.")
     st.stop()
 res = {f.file_id: store.get_result(c, f.file_id) for f in files}
 order = sorted(files, key=lambda f: -(res[f.file_id].score if res[f.file_id] else -1))
 ids = [f.file_id for f in order]
+names = {f.file_id: (f"{f.original_name}  ·  {res[f.file_id].score:.0f}  {res[f.file_id].verdict}" if res[f.file_id] else f.original_name) for f in files}
 cur = st.session_state.get("file_id")
-names = {f.file_id: (f"{f.original_name}  ·  {res[f.file_id].score:.0f} {res[f.file_id].verdict}" if res[f.file_id]
-                      else f.original_name) for f in files}
-fid = st.selectbox("File", ids, index=ids.index(cur) if cur in ids else 0, format_func=names.get)
+fid = st.selectbox("File", ids, index=ids.index(cur) if cur in ids else 0, format_func=names.get, label_visibility="collapsed")
+if fid != cur:
+    st.session_state.pop("finding_id", None)
 st.session_state["file_id"] = fid
-f = store.get_file(c, fid)
-r = res[fid]
+f, r = store.get_file(c, fid), res[fid]
 findings = store.list_findings(c, fid)
 reviews = store.list_reviews_for_file(c, fid)
-latest = {}
-for rv in reviews:
-    latest[rv.finding_id] = rv
+latest = {rv.finding_id: rv for rv in reviews}
 actionable = [x for x in findings if x.score > 0]
+sel_id = st.session_state.get("finding_id")
+if sel_id not in {x.finding_id for x in findings}:
+    sel_id = None
 
-left, right = st.columns([3, 2], gap="large")
+left, right = st.columns([3, 2.3], gap="large")
 
+# ---------------------------------------------------------------- left: viewer
+with left:
+    with st.container(key="viewer"):
+        with C.card():
+            pages = max(f.pages, 1)
+            if st.session_state.get("page", 1) > pages:
+                st.session_state["page"] = 1
+            k1, k2, k4 = st.columns([1.1, 3.4, 1.9], vertical_alignment="bottom")
+            page = k1.number_input("Page", 1, pages, key="page", disabled=pages == 1)
+            mode = k2.segmented_control("View", ["Original", "Heatmap"], default="Original", key="view_mode") or "Original"
+            boxes = k4.toggle("Show boxes", value=True)
+            heat = None
+            if mode == "Heatmap":
+                av = render.available_heatmaps(f, int(page))
+                if av:
+                    heat = st.segmented_control("Heatmap method", av, default=av[0], format_func=lambda m: render.HEATMAP_METHODS[m], key=f"heat_{fid}") or av[0]
+                else:
+                    st.caption("No heatmap for this page (PDF text edits leave no pixel trace).")
+            try:
+                img = render.render(f, int(page), heat, findings if boxes else [x for x in findings if x.finding_id == sel_id], sel_id)
+                st.image(img, width="stretch")
+            except Exception:  # noqa: BLE001
+                C.empty_state("broken_image", "Could not draw this page", "The working copy may be missing or unreadable.")
+            st.markdown(f'<div class="sp-caption">{f.original_name} · page {int(page)} of {pages}'
+                        + (f' · {render.HEATMAP_METHODS[heat]} (brighter = more unusual)' if heat else "")
+                        + (" · selected finding outlined in orange" if sel_id else "") + "</div>", unsafe_allow_html=True)
+
+# ---------------------------------------------------------------- right: verdict, findings, integrity
 with right:
     if r:
-        st.markdown(f'<div class="sp-card"><b>AI verdict</b> (triage aid, {ui.DISCLAIMER})<br>'
-                    f'{ui.badge(r.verdict)} &nbsp; score <b>{r.score:.0f}/100</b> · confidence <b>{r.confidence}</b><br>'
-                    f'<small>Modules: ' + ", ".join(f"{m} {s:.2f}" for m, s in sorted(r.module_scores.items())) +
-                    '</small></div>', unsafe_allow_html=True)
-    acc = sum(1 for x in actionable if latest.get(x.finding_id) and latest[x.finding_id].decision == "accept")
-    rej = sum(1 for x in actionable if latest.get(x.finding_id) and latest[x.finding_id].decision == "reject")
-    cor = sum(1 for x in actionable if latest.get(x.finding_id) and latest[x.finding_id].decision == "correct")
-    pend = len(actionable) - acc - rej - cor
-    if not actionable:
-        od = "No findings to review"
-    elif pend == len(actionable):
-        od = "Pending: no finding reviewed yet"
-    elif acc and not pend:
-        od = f"Officer accepted {acc} finding(s)"
-    elif not acc and not cor and not pend:
-        od = "Officer rejected all findings (judged false alarms)"
-    else:
-        od = f"In progress: {acc} accepted, {rej} rejected, {cor} corrected, {pend} pending"
-    st.markdown(f'<div class="sp-card" style="border-left-color:#0B1F3A"><b>Officer decision</b><br>{od}</div>', unsafe_allow_html=True)
-
-    st.markdown("**Findings**")
-    if not findings:
-        st.success("No findings were raised for this file.")
-    sel_id = None
-    if findings:
-        def lab(x):
-            rv = latest.get(x.finding_id)
-            tag = {"accept": "✅", "reject": "❌", "correct": "✏️"}.get(rv.decision, "") if rv else ("ⓘ" if x.score == 0 else "•")
-            return f"{tag} #{x.finding_id} · {x.module}:{x.type} · {x.score:.2f}"
-        fids = [x.finding_id for x in findings]
-        cur_f = st.session_state.get("finding_id")
-        sel_id = st.selectbox("Finding", fids, index=fids.index(cur_f) if cur_f in fids else 0,
-                              format_func=lambda i: lab(next(x for x in findings if x.finding_id == i)), key="finding_id")
-        sel = next(x for x in findings if x.finding_id == sel_id)
-        st.markdown(f'<div class="sp-card"><b>{sel.module}: {sel.type}</b> · score {sel.score:.2f} · page {sel.page}<br>{sel.reason}'
-                    + (f"<br><small>Box: x={sel.bbox[0]}, y={sel.bbox[1]}, w={sel.bbox[2]}, h={sel.bbox[3]}</small>" if sel.bbox else "")
-                    + "</div>", unsafe_allow_html=True)
-        if sel.page != st.session_state.get("page", 1) and sel.page <= f.pages:
-            st.session_state["page"] = sel.page
-        with st.form(f"review_{sel_id}", clear_on_submit=True):
-            dec = st.radio("Your decision", ["accept", "reject", "correct"], horizontal=True,
-                           format_func={"accept": "Accept (valid concern)", "reject": "Reject (false alarm)", "correct": "Correct (needs fixing)"}.get)
-            note = st.text_area("Note", placeholder="Why? (required for Correct)", height=80)
-            if st.form_submit_button("Save decision", type="primary"):
-                if not officer:
-                    st.error("Enter the officer name in the sidebar first.")
-                elif dec == "correct" and not note.strip():
-                    st.error("Add a note describing the correction.")
-                else:
-                    store.add_review(c, Review(sel_id, officer, dec, note.strip()))
-                    store.log_custody(c, fid, "review", officer, json.dumps({"finding_id": sel_id, "decision": dec, "note": note.strip()}))
-                    st.rerun()
-        hist = [rv for rv in reviews if rv.finding_id == sel_id]
-        if hist:
-            with st.expander(f"Decision history ({len(hist)})", expanded=True):
-                for rv in hist:
-                    st.write(f"**{rv.decision}** by {rv.officer} at {rv.timestamp}" + (f": {rv.note}" if rv.note else ""))
-
-    st.markdown("**Integrity**")
-    st.caption(f"SHA-256 at ingest: `{f.sha256}`")
-    if st.button("Verify hash now"):
-        ok = intake.verify_hash(fid, conn=c)
-        (st.success if ok else st.error)("Hash matches the value recorded at ingest." if ok else "HASH MISMATCH: the working copy differs from ingest.")
-    with st.expander("Chain of custody"):
-        st.dataframe([{k: x[k] for k in ("timestamp", "action", "actor", "details")} for x in store.get_custody_log(c, fid)],
-                     hide_index=True, width="stretch")
-
-with left:
-    pages = max(f.pages, 1)
-    if st.session_state.get("page", 1) > pages:
-        st.session_state["page"] = 1
-    c1, c2, c3 = st.columns([1, 2, 2])
-    page = c1.number_input("Page", 1, pages, key="page") if pages > 1 else 1
-    mode = c2.radio("View", ["Original", "Heatmap overlay"], horizontal=True)
-    heat = None
-    if mode == "Heatmap overlay":
-        av = render.available_heatmaps(f, int(page))
-        if av:
-            heat = c3.selectbox("Heatmap", av, format_func=render.HEATMAP_METHODS.get)
+        acc = sum(1 for x in actionable if latest.get(x.finding_id) and latest[x.finding_id].decision == "accept")
+        rej = sum(1 for x in actionable if latest.get(x.finding_id) and latest[x.finding_id].decision == "reject")
+        cor = sum(1 for x in actionable if latest.get(x.finding_id) and latest[x.finding_id].decision == "correct")
+        pend = len(actionable) - acc - rej - cor
+        if not actionable:
+            od, odc = "No findings to review", "var(--ink-300)"
+        elif pend == len(actionable):
+            od, odc = "Pending: nothing decided yet", "var(--accent)"
+        elif not pend and acc:
+            od, odc = f"You accepted {acc} finding(s)", "var(--ok)"
+        elif not pend and not acc and not cor:
+            od, odc = "You rejected every finding (false alarms)", "var(--ink-500)"
         else:
-            c3.caption("No heatmaps for this page (PDF text edits leave no pixel trace).")
-    boxes = st.checkbox("Show finding boxes", value=True)
-    try:
-        img = render.render(f, int(page), heat, findings if boxes else [x for x in findings if x.finding_id == sel_id], sel_id)
-        st.image(img, width="stretch", caption=f"{f.original_name} · page {int(page)}" + (f" · {render.HEATMAP_METHODS[heat]} (bright = more unusual)" if heat else ""))
-    except Exception as e:  # noqa: BLE001
-        st.error(f"Could not render the page: {e}")
+            od, odc = f"In progress: {acc} accepted, {rej} rejected, {cor} corrected, {pend} pending", "var(--warn)"
+        with C.card():
+            st.markdown(f'<div class="sp-caption" style="text-transform:uppercase;letter-spacing:.08em;font-weight:650">AI verdict · {C.DISCLAIMER}</div>'
+                        f'<div class="sp-gauge" style="margin-top:8px">{C.gauge(r.score, r.verdict)}<div class="meta">'
+                        f'<div>{C.verdict_badge(r.verdict)}</div><div class="sp-caption">Confidence <b style="color:var(--ink-800)">{r.confidence}</b> · based on how well the modules agree</div>'
+                        f'<div>{C.module_chips(r.module_scores)}<span class="sp-caption" style="margin-left:4px">'
+                        + " · ".join(f"{m} {s:.2f}" for m, s in sorted(r.module_scores.items())) + '</span></div></div></div>'
+                        f'<div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--line)"><span class="sp-caption" style="text-transform:uppercase;letter-spacing:.08em;font-weight:650">Officer decision</span><br>'
+                        f'{C.status_dot(od, odc)}</div>', unsafe_allow_html=True)
+
+    C.section("Findings", f"{len(actionable)} to review" if actionable else "")
+    if not findings:
+        st.success("No findings were raised for this file.", icon=":material/check_circle:")
+    for m in "ABCD":
+        group = [x for x in findings if x.module == m]
+        if not group:
+            continue
+        name, desc = C.MODULES[m]
+        st.markdown(f'<div class="sp-modhead">{C.module_chip(m, max(x.score for x in group))}{name} <small>{desc}</small></div>', unsafe_allow_html=True)
+        notes = [x for x in group if x.score <= 0]
+        for x in [x for x in group if x.score > 0]:
+            with C.card():
+                st.markdown(C.finding_row(x, latest.get(x.finding_id)), unsafe_allow_html=True)
+                with st.expander("Details and decision", expanded=x.finding_id == sel_id):
+                    st.markdown(x.reason)
+                    meta = f"Page {x.page}" + (f" · box x={x.bbox[0]}, y={x.bbox[1]}, w={x.bbox[2]}, h={x.bbox[3]}" if x.bbox else " · no location")
+                    st.caption(meta)
+                    if x.bbox and st.button("Show on image", key=f"loc{x.finding_id}", icon=":material/my_location:"):
+                        st.session_state["finding_id"] = x.finding_id
+                        st.session_state["page"] = x.page
+                        st.rerun()
+                    if auth.can("decide"):
+                        with st.form(f"rv{x.finding_id}", border=False, clear_on_submit=True):
+                            dec = st.segmented_control("Your decision", ["accept", "reject", "correct"], default="accept", key=f"dec{x.finding_id}",
+                                                       format_func={"accept": ":material/check: Accept", "reject": ":material/close: Reject",
+                                                                    "correct": ":material/edit: Correct"}.get)
+                            note = st.text_area("Note", key=f"note{x.finding_id}", placeholder="Why? (required for Correct)", height=70)
+                            if st.form_submit_button("Save decision", type="primary", icon=":material/save:"):
+                                if not officer:
+                                    st.error("Enter your name in the sidebar first.")
+                                elif not dec:
+                                    st.error("Choose Accept, Reject or Correct.")
+                                elif dec == "correct" and not note.strip():
+                                    st.error("Add a note describing the correction.")
+                                else:
+                                    store.add_review(c, Review(x.finding_id, officer, dec, note.strip()))
+                                    store.log_custody(c, fid, "review", officer, json.dumps({"finding_id": x.finding_id, "decision": dec, "note": note.strip()}))
+                                    st.session_state["finding_id"] = x.finding_id
+                                    st.rerun()
+                    else:
+                        st.caption("Read-only account: decisions can be recorded by an officer or supervisor.")
+                    hist = [rv for rv in reviews if rv.finding_id == x.finding_id]
+                    for rv in hist:
+                        txt, col, bg = C.DECISION_STYLE[rv.decision]
+                        st.markdown(f'<div class="sp-caption"><span class="sp-decided" style="color:{col};background:{bg}">{txt}</span> {rv.officer} · {C.fmt_dt(rv.timestamp)}'
+                                    + (f' — {rv.note}' if rv.note else "") + "</div>", unsafe_allow_html=True)
+        if notes:
+            with st.expander(f"{len(notes)} note(s) from {name}"):
+                for x in notes:
+                    st.markdown(C.finding_row(x), unsafe_allow_html=True)
+
+    C.section("Evidence integrity")
+    with C.card():
+        st.markdown(C.hash_pill(f.sha256, short=False), unsafe_allow_html=True)
+        st.caption("Recorded when the file was ingested. Analysis only ever reads the working copy.")
+        if st.button("Verify hash now", icon=":material/fingerprint:"):
+            if intake.verify_hash(fid, conn=c):
+                st.success("Hash matches the value recorded at ingest.", icon=":material/verified:")
+            else:
+                st.error("HASH MISMATCH: the working copy differs from what was ingested.", icon=":material/gpp_bad:")
+
+C.section("Chain of custody", "every ingest, analysis, review and export")
+with C.card():
+    st.markdown(C.custody_timeline(store.get_custody_log(c, fid)), unsafe_allow_html=True)

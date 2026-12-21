@@ -1,69 +1,82 @@
-"""Triage: all files of the case, worst first, with verdict badges and filters."""
+"""Triage: every file of the case, worst first, with thumbnail, verdict, score bar, module chips and review status."""
 import sys
 from pathlib import Path
 
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1])]
 
-import pandas as pd
 import streamlit as st
 
+import components as C
 import ui
+from core import intake
 from db import store
 
-ui.header("Triage", "Files sorted by tampering score, highest first")
-c, case, officer = ui.sidebar()
+c, case, officer = ui.page("Triage", "Files sorted by tampering score, highest first")
 ui.require_case(case)
 
 rows = []
 for f in store.list_files(c, case.case_id):
     r = store.get_result(c, f.file_id)
-    fnds = store.list_findings(c, f.file_id)
-    actionable = [x for x in fnds if x.score > 0]
-    reviewed = {rv.finding_id for rv in store.list_reviews_for_file(c, f.file_id)}
-    rows.append({"file_id": f.file_id, "File": f.original_name, "Pages": f.pages,
-                 "Score": r.score if r else None, "Verdict": r.verdict if r else "Not analysed",
-                 "Confidence": r.confidence if r else "", **{m: (r.module_scores.get(m) if r else None) for m in "BCD"},
-                 "Findings": len(actionable), "Reviewed": f"{len(reviewed & {x.finding_id for x in actionable})}/{len(actionable)}"})
+    act = {x.finding_id for x in store.list_findings(c, f.file_id) if x.score > 0}
+    done = {rv.finding_id for rv in store.list_reviews_for_file(c, f.file_id)} & act
+    imgs = intake.page_images(f)
+    rows.append(dict(f=f, r=r, score=r.score if r else -1, verdict=r.verdict if r else "Not analysed", n_act=len(act), n_done=len(done),
+                     thumb=imgs[0] if imgs else intake.file_path(f)))
 if not rows:
-    st.info("No files yet. Upload evidence first.")
+    C.empty_state("view_list", "No files to triage", "Upload evidence to this case first.")
     st.stop()
-df = pd.DataFrame(rows).sort_values("Score", ascending=False, na_position="last").reset_index(drop=True)
+rows.sort(key=lambda x: -x["score"])
 
-counts = df["Verdict"].value_counts()
-cols = st.columns(4)
-cols[0].markdown(ui.tile("files", len(df)), unsafe_allow_html=True)
-for col, v in zip(cols[1:], ["Strong signs of tampering", "Needs review", "Consistent"]):
-    col.markdown(ui.tile(f"{ui.VERDICT_EMOJI[v]} {v}", int(counts.get(v, 0))), unsafe_allow_html=True)
+counts = {v: sum(1 for x in rows if x["verdict"] == v) for v in ("Strong signs of tampering", "Needs review", "Consistent")}
+C.stat_strip([C.stat_tile("Files", len(rows), "description", "navy"),
+              C.stat_tile("Strong signs of tampering", counts["Strong signs of tampering"], "gpp_maybe", "bad"),
+              C.stat_tile("Needs review", counts["Needs review"], "visibility", "warn"),
+              C.stat_tile("Consistent", counts["Consistent"], "check_circle", "ok")])
 
-with st.expander("Filters", expanded=True):
-    f1, f2, f3 = st.columns([2, 2, 2])
-    verdicts = f1.multiselect("Verdict", ["Strong signs of tampering", "Needs review", "Consistent", "Not analysed"],
-                              default=["Strong signs of tampering", "Needs review", "Consistent", "Not analysed"])
-    min_score = f2.slider("Minimum score", 0, 100, 0)
-    q = f3.text_input("File name contains")
-    f4, f5 = st.columns(2)
-    only_unreviewed = f4.checkbox("Only files with unreviewed findings")
-    module = f5.selectbox("Module flagged (≥ 0.3)", ["any", "B tamper", "C metadata", "D text"])
+with C.card():
+    f1, f2, f3, f4 = st.columns([2.6, 3.4, 1.8, 1.8], vertical_alignment="bottom")
+    q = f1.text_input("Search", placeholder="File name…", icon=":material/search:")
+    verdicts = f2.pills("Verdict", ["Strong signs of tampering", "Needs review", "Consistent"], selection_mode="multi",
+                        default=["Strong signs of tampering", "Needs review", "Consistent"])
+    module = f3.selectbox("Module flagged", ["Any", "A · Template", "B · Tamper", "C · Metadata", "D · Text"])
+    only_open = f4.toggle("Unreviewed only", help="Files with findings you have not decided on yet")
 
-view = df[df["Verdict"].isin(verdicts) & (df["Score"].fillna(0) >= min_score)]
-if q:
-    view = view[view["File"].str.contains(q, case=False)]
-if only_unreviewed:
-    view = view[view["Reviewed"].map(lambda s: s.split("/")[0] != s.split("/")[1])]
-if module != "any":
-    view = view[view[module[0]].fillna(0) >= 0.3]
-view = view.reset_index(drop=True)
+view = [x for x in rows if (x["verdict"] in verdicts or x["verdict"] == "Not analysed") and (not q or q.lower() in x["f"].original_name.lower())]
+if module != "Any":
+    view = [x for x in view if x["r"] and x["r"].module_scores.get(module[0], 0) >= C.FLAG]
+if only_open:
+    view = [x for x in view if x["n_act"] > x["n_done"]]
 
-show = view.assign(Verdict=view["Verdict"].map(ui.verdict_label)).drop(columns=["file_id"])
-ev = st.dataframe(show, hide_index=True, width="stretch", on_select="rerun", selection_mode="single-row",
-                  column_config={"Score": st.column_config.ProgressColumn("Score", min_value=0, max_value=100, format="%.0f"),
-                                 **{m: st.column_config.NumberColumn(m, format="%.2f", help={"B": "Tamper", "C": "Metadata", "D": "Text"}[m]) for m in "BCD"}})
-st.caption(f"{len(view)} of {len(df)} file(s). Verdicts are a triage aid: {ui.DISCLAIMER}.")
-sel = ev.selection.rows
-if sel:
-    fid = int(view.iloc[sel[0]]["file_id"])
-    if st.button(f"Open “{view.iloc[sel[0]]['File']}” in Review →", type="primary"):
-        st.session_state["file_id"] = fid
-        ui.go("3_Review.py")
-else:
-    st.caption("Select a row to open it in Review.")
+C.section("Files", f"{len(view)} of {len(rows)}")
+W = [0.8, 2.9, 3.4, 2.0, 1.6, 1.7, 1.4]
+with C.card():
+    hd = st.columns(W)
+    for col, t in zip(hd, ["", "File", "Verdict", "Score", "Modules", "Review", ""]):
+        col.markdown(f'<div class="sp-th">{t}</div>', unsafe_allow_html=True)
+    if not view:
+        C.empty_state("filter_alt_off", "No files match these filters", "Clear the search or select more verdicts.")
+    with st.container(key="rows"):
+        for x in view:
+            f, r = x["f"], x["r"]
+            cols = st.columns(W, vertical_alignment="center")
+            cols[0].markdown(C.thumbnail(x["thumb"]), unsafe_allow_html=True)
+            cols[1].markdown(f'<div class="sp-fname">{f.original_name}</div><div class="sp-fsub">{f.pages} page{"s" if f.pages != 1 else ""} · {f.mime.split("/")[-1].upper()} · {C.fmt_dt(f.ingested_at)}</div>',
+                             unsafe_allow_html=True)
+            cols[2].markdown(C.verdict_badge(x["verdict"], r.confidence if r else ""), unsafe_allow_html=True)
+            cols[3].markdown(C.score_bar(r.score, x["verdict"]) if r else '<span class="sp-caption">—</span>', unsafe_allow_html=True)
+            cols[4].markdown(C.module_chips(r.module_scores) if r else "", unsafe_allow_html=True)
+            if not x["n_act"]:
+                rev = C.status_dot("Nothing to review", "var(--ink-300)")
+            elif x["n_done"] == x["n_act"]:
+                rev = C.status_dot(f'Reviewed {x["n_done"]}/{x["n_act"]}', "var(--ok)")
+            elif x["n_done"]:
+                rev = C.status_dot(f'{x["n_done"]}/{x["n_act"]} reviewed', "var(--warn)")
+            else:
+                rev = C.status_dot(f'{x["n_act"]} to review', "var(--accent)")
+            cols[5].markdown(rev, unsafe_allow_html=True)
+            if cols[6].button("Review", key=f"open{f.file_id}", icon=":material/arrow_forward:"):
+                st.session_state["file_id"] = f.file_id
+                st.session_state.pop("finding_id", None)
+                ui.go("3_Review.py")
+st.markdown('<div class="sp-caption" style="margin-top:8px">Modules: A template · B tamper · C metadata · D text. Green = clean, amber = flagged, red = strong. '
+            f'Verdicts are a triage aid: {C.DISCLAIMER}.</div>', unsafe_allow_html=True)

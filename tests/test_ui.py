@@ -24,11 +24,16 @@ def env(tmp_path_factory):
     return {"db": str(db), "case": cid, "files": [f.file_id for f in files]}
 
 
-def run(page, env, monkeypatch, **state):
+USER = {"username": "officer", "name": "Officer X", "title": "Investigating Officer", "role": "officer"}
+
+
+def run(page, env, monkeypatch, user=USER, **state):
     monkeypatch.setenv("SATYAPATH_DB", env["db"])
     at = AppTest.from_file(str(ROOT / "app" / page), default_timeout=60)
     at.session_state["case_id"] = env["case"]
-    at.session_state["officer"] = "Officer X"
+    if user:
+        at.session_state["user"] = user
+        at.session_state["officer"] = user["name"]
     for k, v in state.items():
         at.session_state[k] = v
     return at.run()
@@ -36,28 +41,32 @@ def run(page, env, monkeypatch, **state):
 
 def test_home(env, monkeypatch):
     monkeypatch.setenv("SATYAPATH_DB", env["db"])
-    at = AppTest.from_file(str(ROOT / "app" / "Home.py"), default_timeout=60).run()
+    at = AppTest.from_file(str(ROOT / "app" / "Home.py"), default_timeout=60)
+    at.session_state["user"] = USER
+    at.run()
     assert not at.exception
     assert any("UI test" in m.value for m in at.markdown)
+    assert any("AI-assisted" in m.value for m in at.markdown)
 
 
 def test_triage_lists_files_sorted(env, monkeypatch):
     at = run("2_Triage.py", env, monkeypatch)
     assert not at.exception
-    assert len(at.dataframe) == 1
-    df = at.dataframe[0].value
-    assert list(df["File"])[0] == "cert_copymove_03.jpg" and len(df) == 3
-    assert df["Score"].is_monotonic_decreasing
+    html = " ".join(m.value for m in at.markdown)
+    pos = [html.find(n) for n in ("cert_copymove_03.jpg", "upi_genuine_02.jpg", "pdf_incremental_02.pdf")]
+    assert all(p >= 0 for p in pos)
+    assert pos[0] < min(pos[1], pos[2])                       # highest score first
+    assert [b.label for b in at.button].count("Review") == 3   # one Review button per file
 
 
 def test_review_and_decision_writes_review_and_custody(env, monkeypatch):
     fid = env["files"][0]
     at = run("3_Review.py", env, monkeypatch, file_id=fid)
     assert not at.exception, at.exception
-    assert any("AI verdict" in m.value for m in at.markdown)
-    assert any("officer decides" in m.value for m in at.markdown)
+    html = " ".join(m.value for m in at.markdown)
+    assert "AI verdict" in html and "officer decides" in html and "Chain of custody" in html
     at.text_area[0].input("clone of stamp confirmed")
-    at.button[0].click().run()          # first button = "Save decision" form submit
+    next(b for b in at.button if b.label == "Save decision").click().run()
     assert not at.exception
     conn = store.connect(env["db"])
     assert store.list_reviews_for_file(conn, fid)
@@ -79,6 +88,46 @@ def test_upload_page_renders(env, monkeypatch):
 def test_report_page_builds_pdf(env, monkeypatch):
     at = run("4_Report.py", env, monkeypatch)
     assert not at.exception
-    at.button[0].click().run()   # "Prepare case report"
+    next(b for b in at.button if b.label == "Build case report").click().run()
     assert not at.exception
     assert at.session_state["case_pdf"][1].startswith(b"%PDF")
+
+
+# ---- sign-in -------------------------------------------------------------------------------------------------------------
+def test_entry_point_shows_only_the_login_page_when_signed_out(env, monkeypatch):
+    monkeypatch.setenv("SATYAPATH_DB", env["db"])
+    at = AppTest.from_file(str(ROOT / "app" / "Home.py"), default_timeout=60).run()
+    assert not at.exception
+    html = " ".join(m.value for m in at.markdown)
+    assert "Sign in" in html and "Demo accounts" in html and "UI test" not in html     # no case data before sign-in
+
+
+def test_wrong_password_is_rejected_and_right_one_signs_in(env, monkeypatch):
+    import auth
+    monkeypatch.setenv("SATYAPATH_DB", env["db"])
+    at = AppTest.from_file(str(ROOT / "app" / "Home.py"), default_timeout=60).run()
+    at.text_input(key="login_user").input("officer")
+    at.text_input(key="login_pass").input("not-the-password")
+    next(b for b in at.button if b.label == "Sign in").click().run()
+    assert "user" not in at.session_state and at.error
+    at.text_input(key="login_pass").input(auth.demo_password())
+    next(b for b in at.button if b.label == "Sign in").click().run()
+    assert at.session_state["user"]["role"] == "officer" and not at.exception
+    assert any("Cases" in m.value or "Demo" in m.value or "UI test" in m.value for m in at.markdown)
+
+
+def test_page_opened_without_sign_in_is_gated(env, monkeypatch):
+    at = run("3_Review.py", env, monkeypatch, user=None)
+    assert not at.exception
+    assert any("Sign in required" in m.value for m in at.markdown)
+
+
+def test_read_only_auditor_cannot_decide_or_export(env, monkeypatch):
+    viewer = dict(USER, username="auditor", name="Auditor Y", role="viewer")
+    at = run("3_Review.py", env, monkeypatch, user=viewer, file_id=env["files"][0])
+    assert not at.exception, at.exception
+    assert not any(b.label == "Save decision" for b in at.button)
+    at = run("4_Report.py", env, monkeypatch, user=viewer)
+    assert all(b.disabled for b in at.button if b.label.startswith("Build"))
+    at = run("1_Upload.py", env, monkeypatch, user=viewer)
+    assert next(b for b in at.button if b.label == "Ingest and analyse").disabled

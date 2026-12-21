@@ -1,4 +1,4 @@
-"""Shared UI helpers: theme, header banner, sidebar (officer + case), verdict badges, DB connection."""
+"""Page scaffolding shared by every page: DB connection, sidebar (brand, case, navigation, footer), header, helpers."""
 from __future__ import annotations
 
 import os
@@ -6,79 +6,88 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
+for p in (str(ROOT), str(Path(__file__).resolve().parent)):
+    if p not in sys.path:
+        sys.path.insert(0, p)
 
 import streamlit as st  # noqa: E402
 
+import auth  # noqa: E402
+import components as C  # noqa: E402
+import theme  # noqa: E402
 from core.config import load_config, resolve  # noqa: E402
 from db import store  # noqa: E402
 
-NAVY, ORANGE = "#0B1F3A", "#F28C28"
-VERDICT_COLOUR = {"Consistent": "#2E7D32", "Needs review": "#B26A00", "Strong signs of tampering": "#C62828"}
+DISCLAIMER = C.DISCLAIMER
 VERDICT_EMOJI = {"Consistent": "🟢", "Needs review": "🟠", "Strong signs of tampering": "🔴"}
-DISCLAIMER = "AI-assisted — officer decides"
 
-CSS = f"""
-<style>
-.block-container {{ padding-top: 3.5rem; }}
-.sp-banner {{ background:{NAVY}; color:#fff; padding:14px 20px; border-radius:8px; border-left:8px solid {ORANGE};
-              display:flex; justify-content:space-between; align-items:center; margin-bottom:14px; }}
-.sp-banner h1 {{ color:#fff; font-size:1.5rem; margin:0; padding:0; }}
-.sp-banner small {{ color:#cfd8e6; }}
-.sp-pill {{ background:{ORANGE}; color:{NAVY}; font-weight:700; padding:4px 12px; border-radius:999px; font-size:.8rem; white-space:nowrap; }}
-.sp-badge {{ color:#fff; font-weight:700; padding:3px 12px; border-radius:6px; display:inline-block; }}
-.sp-card {{ background:#EEF2F8; border-left:6px solid {ORANGE}; padding:12px 16px; border-radius:6px; margin-bottom:10px; color:{NAVY}; }}
-.sp-tile {{ background:#EEF2F8; border-radius:8px; padding:10px 14px; text-align:center; color:{NAVY}; }}
-.sp-tile b {{ font-size:1.8rem; display:block; }}
-</style>
-"""
-
-
-def header(title: str, subtitle: str = "") -> None:
-    st.markdown(CSS, unsafe_allow_html=True)
-    sub = f"<small>{subtitle}</small>" if subtitle else ""
-    st.markdown(f'<div class="sp-banner"><div><h1>Satyapath · {title}</h1>{sub}</div>'
-                f'<span class="sp-pill">{DISCLAIMER}</span></div>', unsafe_allow_html=True)
-
-
-def badge(verdict: str) -> str:
-    return f'<span class="sp-badge" style="background:{VERDICT_COLOUR.get(verdict, NAVY)}">{verdict}</span>'
-
-
-def tile(label: str, value) -> str:
-    return f'<div class="sp-tile"><b>{value}</b>{label}</div>'
+NAV = [("Workspace", [("home_page.py", "Home", "home"), ("1_Upload.py", "Upload", "upload_file"), ("2_Triage.py", "Triage", "view_list")]),
+       ("Investigate", [("3_Review.py", "Review", "search"), ("5_Entities.py", "Entities", "hub")]),
+       ("Output", [("4_Report.py", "Report", "description")])]
 
 
 def conn():
     return store.connect(os.environ.get("SATYAPATH_DB") or resolve(load_config()["paths"]["db"]))
 
 
+def _nav() -> None:
+    for group, items in NAV:
+        st.markdown(f'<div class="sp-navgroup">{group}</div>', unsafe_allow_html=True)
+        for path, label, icon in items:
+            try:
+                st.page_link(path, label=label, icon=f":material/{icon}:")
+            except Exception:  # noqa: BLE001 - page not registered (a page run on its own, e.g. in tests)
+                st.markdown(f'<div style="padding:6px 24px;color:#D5DEEA">{label}</div>', unsafe_allow_html=True)
+
+
 def sidebar():
-    """Sidebar with officer name and case picker. Returns (conn, case or None, officer)."""
+    """Brand, case picker, navigation, officer name, footer. Returns (conn, case or None, officer)."""
     c = conn()
     with st.sidebar:
-        st.markdown(f"### Satyapath")
-        st.caption(DISCLAIMER)
-        officer = st.text_input("Officer name", key="officer", placeholder="e.g. SI R. Sharma").strip()
+        st.markdown(f'<div class="sp-brand"><div class="mark">{C.logo("#0B1F3A", "#F28C28")}</div><div><div class="name">SATYAPATH</div>'
+                    f'<div class="tag">Digital evidence triage</div></div></div>', unsafe_allow_html=True)
         cases = store.list_cases(c)
         case = None
-        if cases:
-            ids = [x.case_id for x in cases]
-            cur = st.session_state.get("case_id")
-            idx = ids.index(cur) if cur in ids else 0
-            labels = {k.case_id: f"#{k.case_id} · {k.title}" for k in cases}
-            pick = st.selectbox("Active case", ids, index=idx, format_func=labels.get)
-            st.session_state["case_id"] = pick
-            case = store.get_case(c, pick)
-        else:
-            st.info("No cases yet. Create one on the Home page.")
+        with st.container():
+            if cases:
+                ids = [x.case_id for x in cases]
+                cur = st.session_state.get("case_id")
+                labels = {k.case_id: f"#{k.case_id} · {k.title}" for k in cases}
+                pick = st.selectbox("Active case", ids, index=ids.index(cur) if cur in ids else 0, format_func=labels.get)
+                st.session_state["case_id"] = pick
+                case = store.get_case(c, pick)
+            else:
+                st.caption("No cases yet. Create one on Home.")
+        _nav()
+        u = auth.current_user()
+        if u:
+            st.markdown(f'<div class="sp-user"><div class="av">{auth.initials(u["name"])}</div><div class="who"><b>{u["name"]}</b><span>{u["title"]}</span></div></div>', unsafe_allow_html=True)
+            if st.button("Sign out", key="signout", icon=":material/logout:", width="stretch"):
+                auth.logout()
+                st.rerun()
+        st.markdown(f'<div class="sp-sidefoot"><span class="sp-dot"></span><b>Offline</b> · runs on this machine<br>'
+                    f'Originals never modified · v{theme.VERSION}</div>', unsafe_allow_html=True)
+    return c, case, (u["name"] if u else "")
+
+
+def page(title: str, subtitle: str = "", icon: str = ""):
+    """Start every page: CSS, sidebar, header. Returns (conn, case or None, officer)."""
+    theme.inject()
+    if auth.current_user() is None:   # a page opened without signing in (the entry point normally prevents this)
+        C.empty_state("lock", "Sign in required", "Open Satyapath from its start page and sign in.")
+        st.stop()
+    c, case, officer = sidebar()
+    C.page_header(title, subtitle, case=f"#{case.case_id} · {case.title}" if case else "")
     return c, case, officer
+
+
+def read_only_notice() -> None:
+    st.info("You are signed in as a read-only auditor: you can look at everything but cannot upload, record decisions or export reports.", icon=":material/visibility:")
 
 
 def require_case(case) -> None:
     if case is None:
-        st.warning("Create or select a case on the Home page first.")
+        C.empty_state("folder_open", "No case selected", "Create or pick a case on the Home page first.")
         st.stop()
 
 
@@ -86,8 +95,30 @@ def verdict_label(v: str) -> str:
     return f"{VERDICT_EMOJI.get(v, '')} {v}"
 
 
-def go(page: str) -> None:
+def go(page_path: str) -> None:
     try:
-        st.switch_page(page)
+        st.switch_page(page_path)
     except Exception:  # noqa: BLE001 - e.g. when a page is run on its own
-        st.info(f"Open the “{page}” page from the sidebar.")
+        st.toast(f"Open “{page_path}” from the sidebar.")
+
+
+def flagged_threshold() -> float:
+    return float(load_config()["verdict_thresholds"]["needs_review"])
+
+
+def case_overview(c, case_id: int) -> dict:
+    """Counts for a case: files, analysed, flagged (score >= needs_review) and flagged files with unreviewed findings."""
+    thr = flagged_threshold()
+    files = store.list_files(c, case_id)
+    analysed = flagged = pending = 0
+    for f in files:
+        r = store.get_result(c, f.file_id)
+        if not r:
+            continue
+        analysed += 1
+        if r.score >= thr:
+            flagged += 1
+            act = {x.finding_id for x in r.findings if x.score > 0}
+            if act - {rv.finding_id for rv in store.list_reviews_for_file(c, f.file_id)}:
+                pending += 1
+    return {"files": len(files), "analysed": analysed, "flagged": flagged, "pending": pending}
