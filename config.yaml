@@ -22,3 +22,10 @@ fusion_weights:
 verdict_thresholds:
   needs_review: 40
   strong_tampering: 70
+
+# Pipeline switches. Module A (template match) is off until it is built and evaluated (Phase 5).
+modules:
+  A: {enabled: false, use_clip: false}
+  B: {enabled: true}
+  C: {enabled: true}
+  D: {enabled: true}
