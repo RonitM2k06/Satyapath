@@ -29,3 +29,10 @@ modules:
   B: {enabled: true}
   C: {enabled: true}
   D: {enabled: true}
+
+# Fitted fusion model (eval/fit_fusion.py, TUNE split only). score = 100 * sigmoid(intercept + coef . features)
+fusion_model:
+  features: ["B", "C", "D", "max_severity"]
+  coef: [0.2379, 1.5866, 0.1698, 1.1123]
+  intercept: -0.9832
+  fitted_on: "tune (30 files)"
