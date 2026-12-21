@@ -65,10 +65,10 @@ for an offline copy). Screenshots of every page are in `design/screens/`.
 ## Demo script (about 5 minutes)
 1. **Sign in** as the officer demo account, then **Home**: open *Demo Case 01*.
 2. **Triage**: 10 files sorted by score, verdict badges (red / amber / green). Say: "AI-assisted, the officer decides". Filter to *Strong signs*.
-3. **Review** `cert_copymove_03.jpg`: the cloned stamp is boxed; switch **View** to *Heatmap overlay* (Copy-move). Read the finding's plain-language reason. **Accept** with a note.
+3. **Review** `cert_copymove_03.jpg`: the cloned stamp is boxed; switch **View** to *Heatmap* and pick *Copy-move*. Read the finding's plain-language reason, open *Details and decision*, **Accept** with a note.
 4. **Review** `pdf_incremental_02.pdf`: no pixel trace, but metadata (Module C) and text (Module D) flag a PDF edited after creation. Accept.
 5. **Review** `notice_genuine_05.jpg` (amber): the genuine emblem confuses the noise detector. **Reject** it as a false alarm with a note: this is the human-in-the-loop moment.
-6. Click **Verify hash now**: SHA-256 still matches the value recorded at ingest. Open *Chain of custody*: ingest, analyse, review rows.
+6. Click **Verify hash now**: SHA-256 still matches the value recorded at ingest. Scroll to *Chain of custody* at the foot of the page: ingest, analyse, review rows.
 7. **Entities**: extracted UPI IDs / amounts / dates and identifiers repeated across files.
 8. **Report**: build the case PDF and download it (hash, verdict, images, findings, officer decisions, custody log, limitations).
 
