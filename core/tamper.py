@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import math
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
@@ -77,6 +78,7 @@ class MapResult:
     score: float                      # 0-1
     regions: list[Region] = field(default_factory=list)
     note: str = ""
+    incomplete: bool = False          # the check hit its time budget and stopped early
 
 
 # ---- io ---------------------------------------------------------------------
@@ -322,6 +324,8 @@ def jpeg_grid(img: np.ndarray, source_jpeg: bool = True) -> MapResult:
     For every grid offset (64) and earlier quality (GRID_QS) each block's DCT coefficients are tested for closeness to
     multiples of that quality's quantiser; clusters of conforming blocks that are not the file's own lattice are regions.
     Meaningless for PNGs / rendered pages, which have no JPEG history: returns an empty result with a note."""
+    t0 = time.perf_counter()
+    incomplete = False
     H, W = img.shape[:2]
     heat = np.zeros((H, W), np.uint8)
     if not source_jpeg:
@@ -331,6 +335,9 @@ def jpeg_grid(img: np.ndarray, source_jpeg: bool = True) -> MapResult:
     bz = np.zeros((H // 8, W // 8), np.float32)
     for oy in range(8):
         for ox in range(8):
+            if time.perf_counter() - t0 > GRID_BUDGET_S:
+                incomplete = True
+                break
             nby, nbx = (H - oy) // 8, (W - ox) // 8
             if nby < 2 or nbx < 2:
                 continue
@@ -350,9 +357,19 @@ def jpeg_grid(img: np.ndarray, source_jpeg: bool = True) -> MapResult:
                     continue
                 if conf.sum() < GRID_MIN_BLOCKS:
                     continue
-                n, lab = cv2.connectedComponents(conf.astype(np.uint8), connectivity=8)
-                for c in range(1, n):
-                    ys, xs = np.nonzero(lab == c)
+                n, lab, stats, _ = cv2.connectedComponentsWithStats(conf.astype(np.uint8), connectivity=8)
+                # One pass over the image gives every component's pixels (row-major, as np.nonzero(lab == c) would).
+                keep = [c for c in range(1, n) if stats[c, cv2.CC_STAT_AREA] >= GRID_MIN_BLOCKS]
+                if not keep:
+                    continue
+                ys_all, xs_all = np.nonzero(lab)
+                labs = lab[ys_all, xs_all]
+                order = np.argsort(labs, kind="stable")
+                ys_all, xs_all, labs = ys_all[order], xs_all[order], labs[order]
+                starts = np.searchsorted(labs, np.arange(n), side="left")
+                ends = np.searchsorted(labs, np.arange(n), side="right")
+                for c in keep:
+                    ys, xs = ys_all[starts[c]:ends[c]], xs_all[starts[c]:ends[c]]
                     if len(xs) < GRID_MIN_BLOCKS:
                         continue
                     zz = z[ys, xs]
@@ -371,7 +388,7 @@ def jpeg_grid(img: np.ndarray, source_jpeg: bool = True) -> MapResult:
         regions.append(Region((x, y, w, h), float(1.0 - math.exp(-max(E - GRID_E0, 0.0) / GRID_ES)), mz))
     regions = _merge_regions([r for r in regions if r.score > 0], MERGE_PX)
     heat = cv2.resize(np.clip(bz / 6.0, 0, 1) * 255, (W, H), interpolation=cv2.INTER_NEAREST).astype(np.uint8)
-    return MapResult("grid", heat, float(regions[0].score if regions else 0.0), regions)
+    return MapResult("grid", heat, float(regions[0].score if regions else 0.0), regions, incomplete=incomplete)
 
 
 def _merge_regions(regions: list[Region], gap: int) -> list[Region]:
@@ -405,6 +422,8 @@ CM_MIN_SIDE = 32         # thinner clusters are repeated glyphs on a text line
 CM_PAD = 8
 CM_TEXT_H = 120         # a purely horizontal shift with boxes shorter than this = the same words on one text line
 CM_MAX_ASPECT = 6.0     # long thin strips = repeated text columns/lines
+CM_BUDGET_S = 4.0       # copy-move stops after this many seconds and says so (never a silent clean result)
+GRID_BUDGET_S = 4.0     # JPEG grid check stops after this many seconds and says so
 
 
 def copy_move(img: np.ndarray) -> MapResult:
@@ -412,6 +431,8 @@ def copy_move(img: np.ndarray) -> MapResult:
     with a RANSAC similarity transform. Each region is a target box linked to its source box (Region.pair).
     Repeated glyphs (thin clusters), self-similar emblems (source and target overlap) and tiny areas are ignored."""
     from sklearn.cluster import DBSCAN
+    t0 = time.perf_counter()
+    incomplete = False
     H, W = img.shape[:2]
     heat = np.zeros((H, W), np.uint8)
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
@@ -435,6 +456,9 @@ def copy_move(img: np.ndarray) -> MapResult:
     labels = DBSCAN(eps=CM_EPS, min_samples=4).fit(P[:, 2:] - P[:, :2]).labels_
     regions: list[Region] = []
     for lab in set(labels) - {-1}:
+        if time.perf_counter() - t0 > CM_BUDGET_S:
+            incomplete = True
+            break
         c = P[labels == lab]
         if len(c) < CM_MIN_MATCHES:
             continue
@@ -469,7 +493,7 @@ def copy_move(img: np.ndarray) -> MapResult:
         for bx, by, bw, bh in (src, dst):
             cv2.rectangle(heat, (bx, by), (bx + bw, by + bh), 160, 2)
     regions.sort(key=lambda r: -r.score)
-    return MapResult("copy_move", heat, float(regions[0].score if regions else 0.0), regions)
+    return MapResult("copy_move", heat, float(regions[0].score if regions else 0.0), regions, incomplete=incomplete)
 
 
 def _iou(a, b) -> float:
@@ -523,6 +547,13 @@ def analyse(file_id: int, conn=None, actor: str = "system", save_heatmaps: bool 
             img = load_bgr(page_path)
             for res in (ela(img, source_png=source_png), noise_residual(img), jpeg_grid(img, source_jpeg=not source_png), copy_move(img)):
                 ref = ""
+                if res.incomplete:   # never a silent clean result: say the check did not finish
+                    label = {"copy_move": "Copy-move", "grid": "JPEG grid"}.get(res.name, res.name)
+                    inc = Finding(file_id, "B", "check_incomplete", 0.0,
+                                  f"[INFO] {label} check incomplete: it stopped at its time budget, so this page was not fully checked. "
+                                  "A missing finding from it means nothing.", page_no, None, "")
+                    inc.finding_id = store.add_finding(conn, inc)
+                    findings.append(inc)
                 if save_heatmaps:
                     out_dir.mkdir(exist_ok=True)
                     hp = out_dir / f"{res.name}_p{page_no:03d}.png"

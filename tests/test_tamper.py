@@ -322,3 +322,30 @@ def test_typed_text_and_upper_page_ink_are_not_signature_like():
     img = _page_with(draw)
     assert not tamper.signature_like(img, (490, 860, 280, 60))                  # typed letters: many separate parts
     assert not tamper.signature_like(img, (530, 160, 190, 80))                  # not in the bottom 35%
+
+
+# ---- time budgets: a check that stops early says so (never a silent clean result) -------------
+def test_grid_budget_stop_is_marked_incomplete(monkeypatch):
+    img = jpeg(textured_page(size=(800, 600)), 85)
+    assert not tamper.jpeg_grid(img).incomplete
+    monkeypatch.setattr(tamper, "GRID_BUDGET_S", 0.0)
+    assert tamper.jpeg_grid(img).incomplete
+
+
+def test_copy_move_budget_stop_is_marked_incomplete(monkeypatch):
+    img = stamp_page()
+    img[250:410, 130:290] = img[280:440, 400:560]
+    assert not tamper.copy_move(img).incomplete
+    monkeypatch.setattr(tamper, "CM_BUDGET_S", 0.0)
+    assert tamper.copy_move(img).incomplete
+
+
+def test_budget_stop_is_recorded_as_info_not_evidence(env, monkeypatch):
+    conn, cid, tmp = env
+    p = tmp / "scan.jpg"
+    cv2.imwrite(str(p), textured_page(size=(800, 600)), [cv2.IMWRITE_JPEG_QUALITY, 85])
+    f = intake.ingest(cid, [p], "o", conn=conn, workspace=tmp / "ws")[0]
+    monkeypatch.setattr(tamper, "GRID_BUDGET_S", 0.0)
+    tamper.analyse(f.file_id, conn=conn)
+    inc = [x for x in store.list_findings(conn, f.file_id, "B") if x.type == "check_incomplete"]
+    assert len(inc) == 1 and inc[0].score == 0.0 and "incomplete" in inc[0].reason
