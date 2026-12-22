@@ -412,7 +412,7 @@ def _merge_regions(regions: list[Region], gap: int) -> list[Region]:
 
 
 # ---- copy-move (SIFT self-matching) ---------------------------------------------------
-CM_MAX_KP = 5000
+CM_MAX_KP = 20000     # SIFT keypoints kept per page; 5000 starved dense scans (the clone region lost its keypoints)
 CM_RATIO = 0.6
 CM_MIN_DIST = 20
 CM_EPS = 10.0            # DBSCAN radius on offset vectors (px); allows ~0.9-1.1x rescaled clones

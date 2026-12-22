@@ -349,3 +349,4 @@ def test_budget_stop_is_recorded_as_info_not_evidence(env, monkeypatch):
     tamper.analyse(f.file_id, conn=conn)
     inc = [x for x in store.list_findings(conn, f.file_id, "B") if x.type == "check_incomplete"]
     assert len(inc) == 1 and inc[0].score == 0.0 and "incomplete" in inc[0].reason
+
