@@ -9,7 +9,7 @@ import streamlit as st
 import auth
 import components as C
 import ui
-from core import render, report
+from core import crosscheck, render, report
 from db import store
 
 c, case, officer = ui.page("Report", "Hash, verdict, images, findings, your decisions and the custody log in one PDF")
@@ -20,7 +20,8 @@ if not files:
     st.stop()
 res = {f.file_id: store.get_result(c, f.file_id) for f in files}
 ov = ui.case_overview(c, case.case_id)
-ranked = sorted((f for f in files if res[f.file_id]), key=lambda f: -res[f.file_id].score)
+clash = crosscheck.conflicts(c, case.case_id)
+ranked = sorted((f for f in files if res[f.file_id]), key=lambda f: (not crosscheck.standing(clash.get(f.file_id)), -res[f.file_id].score))
 
 C.stat_strip([C.stat_tile("Files", ov["files"], "description", "navy"), C.stat_tile("Analysed", ov["analysed"], "task_alt", "ok"),
               C.stat_tile("Flagged", ov["flagged"], "flag", "warn"), C.stat_tile("Pending your review", ov["pending"], "pending_actions", "accent")])
@@ -40,7 +41,7 @@ with left:
             except Exception:  # noqa: BLE001
                 a.caption("Preview not available.")
             r = res[top.file_id]
-            b.markdown(f'<div class="sp-fname" style="font-size:15px">{top.original_name}</div><div style="margin:8px 0">{C.verdict_badge(r.verdict, r.confidence)}</div>'
+            b.markdown(f'<div class="sp-fname" style="font-size:15px">{top.original_name}</div><div style="margin:8px 0">{C.verdict_badge(crosscheck.CONTRADICTED, "by other evidence") if crosscheck.standing(clash.get(top.file_id)) else C.verdict_badge(r.verdict, r.confidence)}</div>'
                        f'{C.score_bar(r.score, r.verdict)}<div style="margin-top:10px">{C.hash_pill(top.sha256)}</div>'
                        f'<div class="sp-fsub" style="margin-top:8px">{len([x for x in fnd if x.score > 0])} finding(s) · modules {C.module_chips(r.module_scores)}</div>', unsafe_allow_html=True)
         st.markdown('<div style="margin-top:12px;font-size:13.5px;color:var(--ink-700);line-height:1.9">'

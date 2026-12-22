@@ -66,7 +66,7 @@ def severity(score: float, typ: str = "") -> tuple[str, str, str]:
 
 
 def _tone(verdict: str) -> str:
-    return {"Consistent": "ok", "Needs review": "warn", "Strong signs of tampering": "bad"}.get(verdict, "none")
+    return {"Consistent": "ok", "Needs review": "warn", "Strong signs of tampering": "bad", "Contradicted": "bad"}.get(verdict, "none")
 
 
 def ms(name: str) -> str:

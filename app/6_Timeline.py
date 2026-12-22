@@ -12,7 +12,7 @@ import streamlit as st
 
 import components as C
 import ui
-from core import records, render, timeline
+from core import crosscheck, records, render, timeline
 
 c, case, officer = ui.page("Timeline", "What the evidence says happened, in order. Every entry opens its file")
 ui.require_case(case)
@@ -31,7 +31,7 @@ b.markdown('<div class="sp-caption">Set this to flag files dated after the compl
 matches = records.match_payments(c, case.case_id, tl)
 bad = records.as_conflicts(matches) + timeline.conflicts(tl, reported)
 recs = records.timeline_rows(c, case.case_id, tl)
-clashing = {fid for x in bad for fid in x.file_ids}
+clashing = {fid for fid, v in crosscheck.conflicts(c, case.case_id, tl).items() if crosscheck.standing(v)}
 n_files = len(tl["files"])
 C.stat_strip([C.stat_tile("Entries with a date", len(tl["dated"]), "event", "navy"),
               C.stat_tile("Files placed", f"{len({e.file_id for e in tl['dated']})} of {n_files}", "folder_open", "accent"),
@@ -75,7 +75,7 @@ def row(e, key, first_of_file=True):
                    + ("" if e.clock else '<div class="sp-caption">no time</div>'), unsafe_allow_html=True)
         m.markdown(f'<div style="font-weight:600">{escape(title(e))}</div>'
                    f'<div class="sp-caption" style="margin:3px 0 6px">{escape(e.file_name)}' + (f" · page {e.page}" if e.page > 1 else "") + "</div>"
-                   + (chips(e.file_id) if first_of_file else "") + (C.verdict_badge(e.verdict) if e.verdict else "")
+                   + (chips(e.file_id) if first_of_file else "") + (C.verdict_badge(e.verdict) if e.verdict and not (e.file_id in clashing and e.verdict == "Consistent") else "")
                    + (' <span class="sp-badge bad"><i></i>Contradicted</span>' if e.file_id in clashing else ""), unsafe_allow_html=True)
         if o.button("Open file", key=f"op{key}", icon=":material/open_in_new:", width="stretch"):
             open_file(e.file_id, e.page)

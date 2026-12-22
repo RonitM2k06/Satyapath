@@ -1,6 +1,7 @@
 """Review: image viewer (original / heatmap overlay, finding boxes) + verdict, findings by module, decisions, integrity, custody."""
 import json
 import sys
+from html import escape
 from pathlib import Path
 
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1])]
@@ -10,7 +11,7 @@ import streamlit as st
 import auth
 import components as C
 import ui
-from core import intake, render
+from core import crosscheck, intake, render
 from core.models import Review
 from db import store
 
@@ -22,9 +23,10 @@ if not files:
     C.empty_state("search_off", "Nothing to review", "Upload evidence to this case first.")
     st.stop()
 res = {f.file_id: store.get_result(c, f.file_id) for f in files}
-order = sorted(files, key=lambda f: -(res[f.file_id].score if res[f.file_id] else -1))
+clash = crosscheck.conflicts(c, case.case_id)
+order = sorted(files, key=lambda f: (not crosscheck.standing(clash.get(f.file_id)), -(res[f.file_id].score if res[f.file_id] else -1)))
 ids = [f.file_id for f in order]
-names = {f.file_id: (f"{f.original_name}  ·  {res[f.file_id].score:.0f}  {res[f.file_id].verdict}" if res[f.file_id] else f.original_name) for f in files}
+names = {f.file_id: (f"{f.original_name}  ·  {res[f.file_id].score:.0f}  {crosscheck.verdict(res[f.file_id].verdict, clash.get(f.file_id))}" if res[f.file_id] else f.original_name) for f in files}
 cur = st.session_state.get("file_id")
 fid = st.selectbox("File", ids, index=ids.index(cur) if cur in ids else 0, format_func=names.get, label_visibility="collapsed")
 if fid != cur:
@@ -70,6 +72,22 @@ with left:
 
 # ---------------------------------------------------------------- right: verdict, findings, integrity
 with right:
+    if clash.get(fid):
+        with C.card():
+            live = crosscheck.standing(clash[fid])
+            st.markdown(C.verdict_badge(crosscheck.CONTRADICTED) if live else '<span class="sp-badge none"><i></i>Contradiction explained</span>', unsafe_allow_html=True)
+            st.markdown('<div style="font-weight:700;font-size:16px;margin-top:2px">' + ("Other evidence says something different" if live else "You marked this as explained") + "</div>", unsafe_allow_html=True)
+            for k, x in enumerate(clash[fid]):
+                st.markdown(f'<div style="border-top:1px solid var(--line);padding-top:10px"><b>{escape(x["title"])}</b><div class="sp-caption" style="margin-top:3px">{escape(x["detail"])}</div>'
+                            + (f'<div style="margin-top:6px">{C.status_dot(("Confirmed" if x["decision"] == "accept" else "Explained") + " by " + x["officer"], "var(--bad)" if x["decision"] == "accept" else "var(--ink-500)")}</div>' if x["decision"] else "") + "</div>",
+                            unsafe_allow_html=True)
+                y, n = st.columns(2)
+                if auth.can("decide") and x["decision"] != "accept" and y.button("Confirm", key=f"cx_y{fid}_{k}", icon=":material/check:", width="stretch"):
+                    crosscheck.decide(c, case.case_id, fid, x["title"], "accept", officer)
+                    st.rerun()
+                if auth.can("decide") and x["decision"] != "reject" and n.button("There is an explanation", key=f"cx_n{fid}_{k}", icon=":material/close:", width="stretch", help="For example a part payment, or the statement of another account."):
+                    crosscheck.decide(c, case.case_id, fid, x["title"], "reject", officer)
+                    st.rerun()
     if r:
         acc = sum(1 for x in actionable if latest.get(x.finding_id) and latest[x.finding_id].decision == "accept")
         rej = sum(1 for x in actionable if latest.get(x.finding_id) and latest[x.finding_id].decision == "reject")
@@ -86,7 +104,7 @@ with right:
         else:
             od, odc = f"In progress: {acc} accepted, {rej} rejected, {cor} corrected, {pend} pending", "var(--warn)"
         with C.card():
-            st.markdown(f'<div class="sp-caption" style="text-transform:uppercase;letter-spacing:.08em;font-weight:650">AI verdict · {C.DISCLAIMER}</div>'
+            st.markdown(f'<div class="sp-caption" style="text-transform:uppercase;letter-spacing:.08em;font-weight:650">{"Image checks only" if crosscheck.standing(clash.get(fid)) else "AI verdict"} · {C.DISCLAIMER}</div>'
                         f'<div class="sp-gauge" style="margin-top:8px">{C.gauge(r.score, r.verdict)}<div class="meta">'
                         f'<div>{C.verdict_badge(r.verdict)}</div><div class="sp-caption">Confidence <b style="color:var(--ink-800)">{r.confidence}</b> · based on how well the modules agree</div>'
                         f'<div>{C.module_chips(r.module_scores)}<span class="sp-caption" style="margin-left:4px">'

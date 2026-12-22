@@ -207,6 +207,16 @@ def list_events(conn, file_id: int) -> list[dict]:
     return [dict(r) for r in conn.execute("SELECT * FROM events WHERE file_id = ? ORDER BY event_id", (file_id,))]
 
 
+# ---- decisions on contradictions -------------------------------------------
+def save_conflict_review(conn, case_id: int, file_id: int, title: str, decision: str, officer: str) -> None:
+    conn.execute("INSERT OR REPLACE INTO conflict_reviews (case_id, file_id, title, decision, officer) VALUES (?,?,?,?,?)", (case_id, file_id, title, decision, officer))
+    conn.commit()
+
+
+def list_conflict_reviews(conn, case_id: int) -> list[dict]:
+    return [dict(r) for r in conn.execute("SELECT * FROM conflict_reviews WHERE case_id = ?", (case_id,))]
+
+
 # ---- links between cases ---------------------------------------------------
 def save_page_text(conn, file_id: int, page: int, text: str) -> None:
     conn.execute("INSERT OR REPLACE INTO page_text (file_id, page, text) VALUES (?,?,?)", (file_id, page, text))

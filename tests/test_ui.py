@@ -56,7 +56,7 @@ def test_triage_lists_files_sorted(env, monkeypatch):
     pos = [html.find(n) for n in ("cert_copymove_03.jpg", "upi_genuine_02.jpg", "pdf_incremental_02.pdf")]
     assert all(p >= 0 for p in pos)
     assert pos[0] < min(pos[1], pos[2])                       # highest score first
-    assert [b.label for b in at.button].count("Review") == 3   # one Review button per file
+    assert [b.label for b in at.button].count("Open") == 3   # one Open button per file
 
 
 def test_review_and_decision_writes_review_and_custody(env, monkeypatch):
@@ -189,4 +189,39 @@ def test_scammer_leads_page(env, monkeypatch):
 
 def test_voice_check_page(env, monkeypatch):
     at = run("10_Voice_Check.py", env, monkeypatch)
+    assert not at.exception, at.exception
+
+
+def test_contradiction_reaches_every_page_and_can_be_decided(env, monkeypatch):
+    from core import crosscheck, records, report
+    fid = env["files"][1]
+    data = b"Date,UTR,Amount\n12/12/2026,680128713732,1200\n"
+    t = records.read_table("k.csv", data)
+    rows, _ = records.parse(t, "bank", records.guess_columns(t.columns, "bank"))
+    conn = store.connect(env["db"])
+    rid = records.save(conn, env["case"], "k.csv", data, "bank", rows, "Officer X")
+    try:
+        html = " ".join(m.value for m in run("2_Triage.py", env, monkeypatch).markdown)
+        assert "Contradicted" in html and "does not match the bank records" in html
+        assert html.find("upi_genuine_02.jpg") < html.find("cert_copymove_03.jpg")          # contradicted files come first
+        for page in ("home_page.py", "4_Report.py", "6_Timeline.py"):
+            assert not run(page, env, monkeypatch).exception
+        assert "Contradicted" in " ".join(m.value for m in run("4_Report.py", env, monkeypatch).markdown)
+        assert "contradiction" in report.result_text(store.get_result(conn, fid), crosscheck.conflicts(conn, env["case"])[fid]).lower().replace("contradicted", "contradiction")
+        assert report.case_report_pdf(conn, env["case"], "Officer X")[:4] == b"%PDF"
+        at = run("3_Review.py", env, monkeypatch, file_id=fid)
+        assert not at.exception, at.exception
+        next(b for b in at.button if b.label == "There is an explanation").click().run()
+        assert not at.exception, at.exception
+        assert not crosscheck.standing(crosscheck.conflicts(conn, env["case"])[fid])
+        assert any("explained" in c["details"] for c in store.get_custody_log(conn, fid))
+        next(b for b in at.button if b.label == "Confirm").click().run()
+        x, = crosscheck.conflicts(conn, env["case"])[fid]
+        assert (x["decision"], x["officer"]) == ("accept", "Officer X")
+    finally:
+        store.delete_record_file(conn, rid)
+
+
+def test_deepfake_page_opens(env, monkeypatch):
+    at = run("11_Deepfake_Check.py", env, monkeypatch)
     assert not at.exception, at.exception

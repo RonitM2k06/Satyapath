@@ -18,7 +18,7 @@ from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
 from reportlab.platypus import Image, KeepTogether, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
-from core import render
+from core import crosscheck, render
 from core.models import EvidenceFile, Finding
 from db import store
 
@@ -112,7 +112,10 @@ def _file_section(conn, f: EvidenceFile, heading_style=H2) -> list:
                              f'confidence {_t(r.confidence)} &nbsp; (modules: ' + _t(", ".join(f"{m} {s:.2f}" for m, s in sorted(r.module_scores.items()))) + ")", BODY))
     else:
         out.append(P("Not analysed."))
-    out.append(Paragraph(f"<b>Officer decision:</b> {_t(_decision_for(findings, latest))}", BODY))
+    for x in crosscheck.conflicts(conn, f.case_id).get(f.file_id, []):
+        state = {None: "not decided yet", "accept": f"confirmed by {x['officer']}", "reject": f"explained, marked by {x['officer']}"}[x["decision"]]
+        out.append(Paragraph(f'<b>Contradicts other evidence:</b> {_t(x["title"])}. {_t(x["detail"])} <b>Officer:</b> {_t(state)}.', BODY))
+    out.append(Paragraph(f"<b>Officer decision on the file's own findings:</b> {_t(_decision_for(findings, latest))}", BODY))
     out.append(Spacer(1, 4))
     shown = findings
     for page in range(1, max(f.pages, 1) + 1):
@@ -150,6 +153,20 @@ def _file_section(conn, f: EvidenceFile, heading_style=H2) -> list:
     return out
 
 
+def result_text(r, items) -> str:
+    return f"{crosscheck.CONTRADICTED} by other evidence (image checks: {r.verdict})" if crosscheck.standing(items) else r.verdict
+
+
+def decision_text(findings, latest, items) -> str:
+    """The officer's decisions on contradictions come before those on the file's own findings."""
+    own = _decision_for(findings, latest)
+    if not items:
+        return own
+    n = {k: sum(x["decision"] == k for x in items) for k in (None, "accept", "reject")}
+    parts = [f"{n[k]} {w}" for k, w in ((None, "not decided"), ("accept", "confirmed"), ("reject", "explained")) if n[k]]
+    return "Contradictions: " + ", ".join(parts) + ("" if own == "No findings to review" else f". Findings: {own}")
+
+
 def _limitations() -> list:
     return [Paragraph("Limitations", H2)] + [Paragraph("- " + _t(s), BODY) for s in LIMITATIONS]
 
@@ -176,17 +193,18 @@ def case_report_pdf(conn, case_id: int, officer: str) -> bytes:
     case = store.get_case(conn, case_id)
     files = store.list_files(conn, case_id)
     res = {f.file_id: store.get_result(conn, f.file_id) for f in files}
-    files = sorted(files, key=lambda f: -(res[f.file_id].score if res[f.file_id] else -1))
+    clash = crosscheck.conflicts(conn, case_id)
+    files = sorted(files, key=lambda f: (not crosscheck.standing(clash.get(f.file_id)), -(res[f.file_id].score if res[f.file_id] else -1)))
     story = [Paragraph("Case report", H1), P(DISCLAIMER),
              P(f"Case #{case.case_id}: {case.title} | Case officer: {case.officer_name} | Created {case.created_at} | Report prepared by: {officer or '-'}"),
-             Spacer(1, 6), Paragraph("Summary (highest score first)", H2)]
-    rows = [["File", "Score", "AI verdict", "Conf.", "SHA-256 (first 16)", "Officer decision"]]
+             Spacer(1, 6), Paragraph("Summary (contradicted files first, then highest score)", H2)]
+    rows = [["File", "Score", "Result", "Conf.", "SHA-256 (first 16)", "Officer decision"]]
     for f in files:
         r = res[f.file_id]
         fnds = store.list_findings(conn, f.file_id)
         latest = {rv.finding_id: rv for rv in store.list_reviews_for_file(conn, f.file_id)}
-        rows.append([P(f.original_name, SMALL), P(f"{r.score:.0f}" if r else "-", SMALL), P(r.verdict if r else "not analysed", SMALL),
-                     P(r.confidence if r else "", SMALL), P(f.sha256[:16], SMALL), P(_decision_for(fnds, latest), SMALL)])
+        rows.append([P(f.original_name, SMALL), P(f"{r.score:.0f}" if r else "-", SMALL), P(result_text(r, clash.get(f.file_id)) if r else "not analysed", SMALL),
+                     P(r.confidence if r else "", SMALL), P(f.sha256[:16], SMALL), P(decision_text(fnds, latest, clash.get(f.file_id)), SMALL)])
     story.append(_table(rows, [42 * mm, 11 * mm, 34 * mm, 14 * mm, 32 * mm, W - 133 * mm]))
     links = [l for l in store.entity_links(conn, case_id) if l["kind"] in ("UPI", "phone", "account", "txn")]
     if links:

@@ -16,13 +16,14 @@ import auth  # noqa: E402
 import components as C  # noqa: E402
 import theme  # noqa: E402
 from core.config import load_config, resolve  # noqa: E402
+from core import crosscheck  # noqa: E402
 from db import store  # noqa: E402
 
 DISCLAIMER = C.DISCLAIMER
 VERDICT_EMOJI = {"Consistent": "🟢", "Needs review": "🟠", "Strong signs of tampering": "🔴"}
 
 NAV = [("Workspace", [("home_page.py", "Home", "home"), ("1_Upload.py", "Upload", "upload_file"), ("2_Triage.py", "Triage", "view_list")]),
-       ("Investigate", [("3_Review.py", "Review", "search"), ("6_Timeline.py", "Timeline", "timeline"), ("7_Records.py", "Records", "table_view"), ("5_Entities.py", "Entities", "hub"), ("10_Voice_Check.py", "Voice check", "graphic_eq"), ("8_AI_Checks.py", "AI checks", "smart_toy"), ("9_Scammer_Leads.py", "Scammer leads", "person_search")]),
+       ("Investigate", [("3_Review.py", "Review", "search"), ("6_Timeline.py", "Timeline", "timeline"), ("7_Records.py", "Records", "table_view"), ("5_Entities.py", "Entities", "hub"), ("10_Voice_Check.py", "Voice check", "graphic_eq"), ("11_Deepfake_Check.py", "Deepfake check", "face"), ("8_AI_Checks.py", "AI checks", "smart_toy"), ("9_Scammer_Leads.py", "Scammer leads", "person_search")]),
        ("Output", [("4_Report.py", "Report", "description")])]
 
 
@@ -107,18 +108,20 @@ def flagged_threshold() -> float:
 
 
 def case_overview(c, case_id: int) -> dict:
-    """Counts for a case: files, analysed, flagged (score >= needs_review) and flagged files with unreviewed findings."""
+    """Counts for a case: files, analysed, flagged (score >= needs_review, or contradicted by other evidence) and flagged files with unreviewed findings."""
     thr = flagged_threshold()
     files = store.list_files(c, case_id)
     analysed = flagged = pending = 0
+    clash = crosscheck.conflicts(c, case_id) if files else {}
     for f in files:
         r = store.get_result(c, f.file_id)
         if not r:
             continue
         analysed += 1
-        if r.score >= thr:
+        against = crosscheck.standing(clash.get(f.file_id))
+        if r.score >= thr or against:
             flagged += 1
-            act = {x.finding_id for x in r.findings if x.score > 0}
-            if act - {rv.finding_id for rv in store.list_reviews_for_file(c, f.file_id)}:
+            act = {x.finding_id for x in r.findings if x.score > 0} if r.score >= thr else set()
+            if act - {rv.finding_id for rv in store.list_reviews_for_file(c, f.file_id)} or any(x["decision"] is None for x in against):
                 pending += 1
     return {"files": len(files), "analysed": analysed, "flagged": flagged, "pending": pending}

@@ -127,6 +127,17 @@ CREATE TABLE IF NOT EXISTS cleared_ids (
     PRIMARY KEY (kind, value)
 );
 
+-- The officer's decision on a contradiction between a file and other evidence.
+CREATE TABLE IF NOT EXISTS conflict_reviews (
+    case_id   INTEGER NOT NULL REFERENCES cases(case_id) ON DELETE CASCADE,
+    file_id   INTEGER NOT NULL REFERENCES files(file_id) ON DELETE CASCADE,
+    title     TEXT NOT NULL,
+    decision  TEXT NOT NULL CHECK (decision IN ('accept','reject')),
+    officer   TEXT NOT NULL,
+    timestamp TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    PRIMARY KEY (file_id, title)
+);
+
 CREATE INDEX IF NOT EXISTS idx_records_file   ON records(record_id);
 CREATE INDEX IF NOT EXISTS idx_events_file    ON events(file_id);
 CREATE INDEX IF NOT EXISTS idx_files_case     ON files(case_id);

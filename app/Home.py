@@ -22,5 +22,6 @@ else:
              st.Page("7_Records.py", title="Records", icon=":material/table_view:"),
              st.Page("8_AI_Checks.py", title="AI checks", icon=":material/smart_toy:"),
              st.Page("9_Scammer_Leads.py", title="Scammer leads", icon=":material/person_search:"),
-             st.Page("10_Voice_Check.py", title="Voice check", icon=":material/graphic_eq:")]
+             st.Page("10_Voice_Check.py", title="Voice check", icon=":material/graphic_eq:"),
+             st.Page("11_Deepfake_Check.py", title="Deepfake check", icon=":material/face:")]
     st.navigation(pages, position="hidden").run()

@@ -28,7 +28,7 @@ st.markdown('<div class="sp-hero"><h2>Spot tampered evidence, then decide.</h2>'
             unsafe_allow_html=True)
 
 C.stat_strip([C.stat_tile("Cases", len(cases), "folder", "navy"), C.stat_tile("Files analysed", tot["analysed"], "task_alt", "ok", f"of {C.fmt_int(tot['files'])} ingested"),
-              C.stat_tile("Flagged for review", tot["flagged"], "flag", "warn", f"score ≥ {ui.flagged_threshold():.0f}"),
+              C.stat_tile("Flagged for review", tot["flagged"], "flag", "warn", f"score ≥ {ui.flagged_threshold():.0f}, or contradicted"),
               C.stat_tile("Pending your review", tot["pending"], "pending_actions", "accent", "flagged, findings not yet decided")])
 
 left, right = st.columns([3, 2], gap="large")
@@ -65,5 +65,5 @@ with right:
         st.markdown('<b style="font-size:14px">How it works</b>', unsafe_allow_html=True)
         st.markdown("".join(f'<div style="display:flex;gap:10px;margin-top:10px;font-size:13.5px;color:var(--ink-700)"><span class="sp-chip wide">{i}</span><span>{t}</span></div>'
                             for i, t in enumerate(["Upload photos, screenshots, PDFs or a ZIP.", "Four checks run offline: template, tamper, metadata, text.",
-                                                   "Triage by score, review each finding on the image.", "Accept or reject, then export a PDF with the custody log."], 1)),
+                                                   "Every file is compared with the others, bank statements and call records.", "You decide on each finding, then export a PDF with the custody log."], 1)),
                     unsafe_allow_html=True)
