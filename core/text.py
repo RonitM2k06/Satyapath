@@ -351,6 +351,7 @@ def analyse(file_id: int, conn=None, actor: str = "system", today: Optional[date
             sources |= {w.source for w in words}
             found, ents = rules(words, today)
             timeline.record_page(conn, file_id, page_no, words)
+            store.save_page_text(conn, file_id, page_no, "\n".join(l.text for l in to_lines(words)))
             for e in ents:
                 store.add_entity(conn, file_id, e.kind, e.value, page=page_no, bbox=e.bbox)
                 n_ent += 1

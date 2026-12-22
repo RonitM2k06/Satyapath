@@ -207,6 +207,31 @@ def list_events(conn, file_id: int) -> list[dict]:
     return [dict(r) for r in conn.execute("SELECT * FROM events WHERE file_id = ? ORDER BY event_id", (file_id,))]
 
 
+# ---- links between cases ---------------------------------------------------
+def save_page_text(conn, file_id: int, page: int, text: str) -> None:
+    conn.execute("INSERT OR REPLACE INTO page_text (file_id, page, text) VALUES (?,?,?)", (file_id, page, text))
+    conn.commit()
+
+
+def list_page_text(conn, case_id: int) -> list[dict]:
+    return [dict(r) for r in conn.execute(
+        "SELECT t.*, f.mime, f.original_name FROM page_text t JOIN files f ON f.file_id = t.file_id WHERE f.case_id = ? ORDER BY t.file_id, t.page", (case_id,))]
+
+
+def clear_identifier(conn, kind: str, value: str, actor: str) -> None:
+    conn.execute("INSERT OR IGNORE INTO cleared_ids (kind, value, marked_by) VALUES (?,?,?)", (kind, value, actor))
+    conn.commit()
+
+
+def unclear_identifier(conn, kind: str, value: str) -> None:
+    conn.execute("DELETE FROM cleared_ids WHERE kind = ? AND value = ?", (kind, value))
+    conn.commit()
+
+
+def list_cleared(conn) -> list[dict]:
+    return [dict(r) for r in conn.execute("SELECT * FROM cleared_ids ORDER BY marked_at DESC")]
+
+
 # ---- bank statements and call records -------------------------------------
 _REC = ("row_no", "day", "clock", "ref", "amount", "party", "other", "seconds", "detail")
 

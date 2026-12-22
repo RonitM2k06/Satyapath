@@ -193,3 +193,51 @@ def test_hindi_uses_the_original_cutoff(tmp_path, monkeypatch):
              [("zero", np.float32(0)), ("c", np.array([[0, -3.0]], np.float32))])
     assert voice.check(wav(5), hindi_english=True)["level"] == "ai" and voice.check(wav(5), hindi_english=True)["score"] > .8
     assert voice.check(speech(5))["level"] == "unclear"
+
+
+def test_speaker_features_and_levels(tmp_path, monkeypatch):
+    pytest.importorskip("av")
+    from core import speaker
+    monkeypatch.setattr(voice, "DIR", tmp_path)
+    assert not speaker.available()
+    f = speaker.fbank(voice.load(speech(3)))
+    assert f.shape[1] == 80 and abs(f.mean()) < 1e-3 and np.isfinite(f).all()
+    # stand-in: the average of the features' absolute value per band
+    stand_in(tmp_path / "speaker.onnx", [1, "t", 80], lambda h: [h.make_node("Abs", ["x"], ["a"]), h.make_node("ReduceMean", ["a"], ["y"], axes=[1], keepdims=0)])
+    speaker._net.cache_clear()
+
+    class Net:      # the real model calls its input "feats"
+        def __init__(self, s): self.s = s
+        def run(self, _, d): return self.s.run(None, {"x": d["feats"]})
+    real = speaker._net
+    monkeypatch.setattr(speaker, "_net", lambda p, m: Net(real(p, m)))
+    a = speech(6)
+    r = speaker.compare(a, a)
+    assert r["level"] == "same" and r["similarity"] == pytest.approx(1, abs=1e-5)
+    with pytest.raises(voice.VoiceError, match="genuine"):
+        speaker.compare(a, speech(1))
+
+
+def test_every_combination_has_a_careful_conclusion():
+    from core import speaker
+    for ai in ("ai", "unclear", "noisy", "none"):
+        for same in ("same", "unclear", "different"):
+            tone, label, why = speaker.conclude(ai, same)
+            assert label and why and ("clone" in label.lower() and "Possible" in label) == (ai == "ai" and same != "different")
+
+
+def test_voice_screen_and_report():
+    pytest.importorskip("av")
+    import sys
+    sys.path.insert(0, str(learned.ROOT / "app"))
+    import voice_view as V
+    from core.voice_report import voice_report_pdf
+    x = voice.load(speech(6))
+    r = dict(parts=[(0.0, .9), (2.0, .1)], window=4.0, score=.7, clarity=30.0)
+    t = V.track(x, r)
+    assert len(t["h"]) == len(t["q"]) == V.BARS and t["q"][0] == .9 and t["q"][75] == .5 and t["q"][-1] == .1
+    for tone in ("ok", "warn", "bad"):
+        html, h = V.panel(tone, "T", "w", [("Suspicious", "<script>alert(1)</script>.mp3", t)] * 2, .7, .4)
+        assert "<script>alert" not in html and h > 400 and V.STEPS[tone]
+    pdf = voice_report_pdf("#1 x", "o", "Hindi", "Possible voice clone", "w", [dict(role="Suspicious", name="a.mp3", sha="0" * 64, track=t)], r, .44)
+    assert pdf[:4] == b"%PDF"

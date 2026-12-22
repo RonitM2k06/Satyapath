@@ -20,5 +20,7 @@ else:
              st.Page("5_Entities.py", title="Entities", icon=":material/hub:"),
              st.Page("6_Timeline.py", title="Timeline", icon=":material/timeline:"),
              st.Page("7_Records.py", title="Records", icon=":material/table_view:"),
-             st.Page("8_AI_Checks.py", title="AI checks", icon=":material/smart_toy:")]
+             st.Page("8_AI_Checks.py", title="AI checks", icon=":material/smart_toy:"),
+             st.Page("9_Scammer_Leads.py", title="Scammer leads", icon=":material/person_search:"),
+             st.Page("10_Voice_Check.py", title="Voice check", icon=":material/graphic_eq:")]
     st.navigation(pages, position="hidden").run()

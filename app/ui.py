@@ -22,7 +22,7 @@ DISCLAIMER = C.DISCLAIMER
 VERDICT_EMOJI = {"Consistent": "🟢", "Needs review": "🟠", "Strong signs of tampering": "🔴"}
 
 NAV = [("Workspace", [("home_page.py", "Home", "home"), ("1_Upload.py", "Upload", "upload_file"), ("2_Triage.py", "Triage", "view_list")]),
-       ("Investigate", [("3_Review.py", "Review", "search"), ("6_Timeline.py", "Timeline", "timeline"), ("7_Records.py", "Records", "table_view"), ("5_Entities.py", "Entities", "hub"), ("8_AI_Checks.py", "AI checks", "smart_toy")]),
+       ("Investigate", [("3_Review.py", "Review", "search"), ("6_Timeline.py", "Timeline", "timeline"), ("7_Records.py", "Records", "table_view"), ("5_Entities.py", "Entities", "hub"), ("10_Voice_Check.py", "Voice check", "graphic_eq"), ("8_AI_Checks.py", "AI checks", "smart_toy"), ("9_Scammer_Leads.py", "Scammer leads", "person_search")]),
        ("Output", [("4_Report.py", "Report", "description")])]
 
 

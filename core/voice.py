@@ -80,6 +80,9 @@ def _net(path: str, mtime: float):
     return ort.InferenceSession(path, providers=["CPUExecutionProvider"])
 
 
+SURE = float(1 / (1 + np.exp(SURE_REAL - SPECTRA_THR)))      # the same limit on the 0-1 scale (Hindi and English)
+
+
 def threshold(hindi_english: bool = False) -> float:
     """Hindi and English use the authors' cut-off: it separated all our Hindi test clips (kept aside from tuning). Other languages need the stricter one."""
     if hindi_english:
@@ -130,4 +133,4 @@ def check(data: bytes, kind: str | None = None, hindi_english: bool = False) -> 
     elif m:                                   # avg = the detector's "genuine" output
         avg = thr - float(np.mean(m))
         level = "ai" if avg <= thr else "noisy" if clarity(x) < NOISY_DB else "unclear" if avg <= SURE_REAL else "none"
-    return dict(level=level, parts=[(t, q) for (t, _), q in zip(w, r)], score=score, peak=max(r, default=None), seconds=len(x) / RATE, kind=kind, window=WINDOW[kind][0] / RATE)
+    return dict(level=level, parts=[(t, q) for (t, _), q in zip(w, r)], score=score, peak=max(r, default=None), seconds=len(x) / RATE, clarity=clarity(x), kind=kind, window=WINDOW[kind][0] / RATE)

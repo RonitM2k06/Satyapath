@@ -209,6 +209,16 @@ def case_report_pdf(conn, case_id: int, officer: str) -> bytes:
     if clash:
         story.append(Paragraph("Contradictions between the files", H2))
         story.append(_table([["Contradiction", "Details"]] + [[P(x.title, SMALL), P(x.detail, SMALL)] for x in clash], [60 * mm, W - 60 * mm]))
+    from core import leads
+    linked = [x for x in leads.analyse(conn)["links"] if case_id in (x.a, x.b)]
+    if linked:
+        story.append(Paragraph("Possible links to other cases", H2))
+        story.append(P("Leads for further enquiry, not proof of who committed an offence.", SMALL))
+        rows = []
+        for x in linked:
+            o = store.get_case(conn, x.b if x.a == case_id else x.a)
+            rows.append([P(f"#{o.case_id}: {o.title}", SMALL), P("; ".join(leads.describe(x)), SMALL)])
+        story.append(_table([["Case", "What they share"]] + rows, [60 * mm, W - 60 * mm]))
     for f in files:
         story.append(PageBreak())
         story += _file_section(conn, f)

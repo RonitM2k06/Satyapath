@@ -165,3 +165,28 @@ def test_ai_checks_page(env, monkeypatch):
     assert not at.exception, at.exception
     html = " ".join(m.value for m in at.markdown)
     assert "No AI label found" in html and "does not mean they are genuine" in html
+
+
+def test_scammer_leads_page(env, monkeypatch):
+    from core.models import EvidenceFile
+    at = run("9_Scammer_Leads.py", env, monkeypatch)
+    assert not at.exception, at.exception
+    assert "No linked cases" in " ".join(m.value for m in at.markdown)
+    conn = store.connect(env["db"])
+    new = [store.create_case(conn, t, "Officer X") for t in ("Second", "Third")]
+    for cid in new:
+        store.add_entity(conn, store.add_file(conn, EvidenceFile(None, cid, "x.jpg", str(cid), "x", "image/jpeg", 1)), "phone", "9000000001")
+    try:
+        at = run("9_Scammer_Leads.py", env, monkeypatch)
+        assert not at.exception, at.exception
+        assert "9000000001" in " ".join(m.value for m in at.markdown) and any("not proof" in i.value for i in at.info)
+        next(b for b in at.button if b.label == "Not a suspect's").click().run()
+        assert not at.exception and "No linked cases" in " ".join(m.value for m in at.markdown)
+    finally:
+        for cid in new:
+            store.delete_case(conn, cid)
+
+
+def test_voice_check_page(env, monkeypatch):
+    at = run("10_Voice_Check.py", env, monkeypatch)
+    assert not at.exception, at.exception

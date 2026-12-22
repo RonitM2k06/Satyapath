@@ -110,6 +110,23 @@ CREATE TABLE IF NOT EXISTS records (
     detail    TEXT
 );
 
+-- Text of each page, for comparing messages between cases.
+CREATE TABLE IF NOT EXISTS page_text (
+    file_id INTEGER NOT NULL REFERENCES files(file_id) ON DELETE CASCADE,
+    page    INTEGER NOT NULL,
+    text    TEXT NOT NULL,
+    PRIMARY KEY (file_id, page)
+);
+
+-- Identifiers that an officer marked as not a suspect's (for example the victim's own number).
+CREATE TABLE IF NOT EXISTS cleared_ids (
+    kind      TEXT NOT NULL,
+    value     TEXT NOT NULL,
+    marked_by TEXT NOT NULL,
+    marked_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    PRIMARY KEY (kind, value)
+);
+
 CREATE INDEX IF NOT EXISTS idx_records_file   ON records(record_id);
 CREATE INDEX IF NOT EXISTS idx_events_file    ON events(file_id);
 CREATE INDEX IF NOT EXISTS idx_files_case     ON files(case_id);

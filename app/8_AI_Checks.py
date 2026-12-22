@@ -1,5 +1,4 @@
-"""AI checks: AI labels inside files, the trained edit detectors and the voice check. The last two are experimental and never change a verdict."""
-import hashlib
+"""AI checks: AI labels inside files and the trained edit detectors, which are experimental and never change a verdict."""
 import json
 import sys
 from html import escape
@@ -12,10 +11,10 @@ import streamlit as st
 import auth
 import components as C
 import ui
-from core import ai_label, intake, learned, render, voice
+from core import ai_label, intake, learned, render
 from db import store
 
-c, case, officer = ui.page("AI checks", "Signs of AI tools, edited areas and AI-made voices")
+c, case, officer = ui.page("AI checks", "Signs of AI tools and edited areas in pictures")
 ui.require_case(case)
 files = store.list_files(c, case.case_id)
 can_run = auth.can("upload")
@@ -30,7 +29,7 @@ def experimental(text):
     st.info(f"**Experimental.** {text} It does not change the file's score or verdict.", icon=":material/science:")
 
 
-tab_label, tab_edit, tab_voice = st.tabs(["AI labels", "Edited areas", "Voice"])
+tab_label, tab_edit = st.tabs(["AI labels", "Edited areas"])
 
 with tab_label:
     st.markdown('<div class="sp-caption">Some AI tools write a label into the pictures they make. This reads it.</div>', unsafe_allow_html=True)
@@ -88,46 +87,3 @@ with tab_edit:
                 if r["resized"]:
                     st.caption("This large scan was made smaller before the check, which can hide small edits.")
                 st.image(r["overlay"], width=min(r["overlay"].shape[1], 620))
-
-with tab_voice:
-    experimental("A public detector (Spectra-0) listens for signs of an AI-made or cloned voice. Tested mainly on Hindi. It wrongly flags many real voices in Tamil, Assamese and Nepali, and it is untested on the newest cloning tools.")
-    if not voice.available():
-        C.empty_state("mic", "Voice detector not installed", "Put spectra-0.onnx into models/voice.")
-    else:
-        up = st.file_uploader("Recording (WhatsApp voice note, call recording or video)", type=voice.TYPES, key="ai_voice", disabled=not can_run)
-        if up:
-            data = up.getvalue()
-            sha = hashlib.sha256(data).hexdigest()
-            hin = st.radio("Language spoken", ["Hindi or English", "Another language"], horizontal=True, key="ai_voice_lang") == "Hindi or English"
-            st.audio(data)
-            if st.session_state.get("ai_voice_res", {}).get("sha") != (sha, hin):
-                try:
-                    with st.spinner("Listening on this computer…"):
-                        st.session_state["ai_voice_res"] = dict(voice.check(data, hindi_english=hin), sha=(sha, hin))
-                except voice.VoiceError as e:
-                    st.session_state["ai_voice_res"] = {"sha": (sha, hin), "error": str(e)}
-                except Exception as e:  # noqa: BLE001
-                    st.session_state["ai_voice_res"] = {"sha": (sha, hin), "error": f"The check could not run ({type(e).__name__})."}
-            r = st.session_state["ai_voice_res"]
-            if r.get("error"):
-                st.error(r["error"], icon=":material/error:")
-            else:
-                with C.card():
-                    if r["score"] is None:
-                        result("none", "No clear sound", up.name, "The recording is silent or too quiet to check.")
-                    elif r["level"] == "ai":
-                        result("warn", "Possible AI voice", up.name, f"Average {r['score']:.2f}. Send the recording to a forensic lab before relying on this.")
-                    elif r["level"] == "noisy":
-                        result("warn", "Too noisy to be sure", up.name, f"Average {r['score']:.2f}. No sign of an AI voice was found, but background noise can hide one. Ask for a clearer recording or the original file.")
-                    elif r["level"] == "unclear":
-                        result("warn", "Unclear", up.name, f"Average {r['score']:.2f}. Between the real and the AI voices in our tests, so it is undecided. Send it to a forensic lab.")
-                    else:
-                        result("none", "No sign found", up.name, f"Average {r['score']:.2f}. This does not mean that the voice is genuine.")
-                    if r["parts"]:
-                        bars = "".join(f'<div style="display:flex;align-items:center;gap:10px;margin:3px 0"><span class="sp-caption" style="width:78px">{t:.0f}–{min(t + r["window"], max(r["seconds"], 1)):.0f} s</span>'
-                                       f'<div style="flex:1;background:var(--ink-100);border-radius:6px;height:12px"><div style="width:{max(q * 100, 1):.0f}%;height:12px;border-radius:6px;background:var(--{"warn" if q >= .5 else "none"})"></div></div>'
-                                       f'<span class="sp-caption" style="width:36px">{q:.2f}</span></div>' for t, q in r["parts"][:120])
-                        st.markdown(f'<div style="margin-top:12px">{bars}</div><div class="sp-caption">Each bar is one part of the recording ({r["window"]:.0f} seconds at a time). A longer bar sounds more like an AI voice; 0.50 is the cut-off. Detector: {voice.NAMES[r["kind"]]}.</div>', unsafe_allow_html=True)
-                    if r["seconds"] >= voice.MAX_S:
-                        st.caption("Only the first 5 minutes were checked.")
-                st.markdown(f'{C.hash_pill(sha)} <span class="sp-caption">The recording is not saved in the case.</span>', unsafe_allow_html=True)
