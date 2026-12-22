@@ -12,3 +12,5 @@ eval/*.png
 eval/results.partial.json
 design/*.log
 design/*.err
+
+data/external/
