@@ -17,5 +17,8 @@ else:
              st.Page("2_Triage.py", title="Triage", icon=":material/view_list:"),
              st.Page("3_Review.py", title="Review", icon=":material/search:"),
              st.Page("4_Report.py", title="Report", icon=":material/description:"),
-             st.Page("5_Entities.py", title="Entities", icon=":material/hub:")]
+             st.Page("5_Entities.py", title="Entities", icon=":material/hub:"),
+             st.Page("6_Timeline.py", title="Timeline", icon=":material/timeline:"),
+             st.Page("7_Records.py", title="Records", icon=":material/table_view:"),
+             st.Page("8_AI_Checks.py", title="AI checks", icon=":material/smart_toy:")]
     st.navigation(pages, position="hidden").run()

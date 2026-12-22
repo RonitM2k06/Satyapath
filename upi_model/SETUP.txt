@@ -1,0 +1,20 @@
+UPI MODEL: SETUP (Windows, NVIDIA GPU). Use a separate environment so the Satyapath app is not affected.
+
+1. In this folder, in PowerShell:
+   py -3.12 -m venv .venv-train
+   .venv-train\Scripts\python.exe -m pip install torch==2.6.0 torchvision==0.21.0 --index-url https://download.pytorch.org/whl/cu124
+   .venv-train\Scripts\python.exe -m pip install segmentation-models-pytorch opencv-python numpy scikit-learn onnx onnxruntime
+
+2. Quick trial (a few minutes):
+   .venv-train\Scripts\python.exe train_upi.py --data PATH\TO\upi_synthetic --out runs\trial --limit 200 --epochs 2
+
+3. Full training (stop with Ctrl+C, run the same line again to continue):
+   .venv-train\Scripts\python.exe train_upi.py --data PATH\TO\upi_synthetic
+
+4. Final test, once:
+   .venv-train\Scripts\python.exe train_upi.py --data PATH\TO\upi_synthetic --test
+
+"Out of memory": add --batch 4 and a new --out folder. "No NVIDIA GPU": repeat the torch install line in step 1.
+Results are in runs\upi: upi_tamper.onnx, upi_tamper.json, val_results.md, test_results.md, overlays.
+To test your own screenshots locally:
+   python predict_upi.py FOLDER --model runs\upi\upi_tamper.onnx --labels FOLDER\labels.csv

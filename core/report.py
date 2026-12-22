@@ -45,7 +45,7 @@ MONO = ParagraphStyle("m", parent=BODY, fontName="Courier", fontSize=7.5, leadin
 
 def _t(s) -> str:
     """Escape for Paragraph and force Latin-1 (unsupported characters become '?')."""
-    return escape(str(s if s is not None else "").encode("latin-1", "replace").decode("latin-1"))
+    return escape(str(s if s is not None else "").replace("\u20b9", "Rs ").encode("latin-1", "replace").decode("latin-1"))
 
 
 def P(s, style=BODY):
@@ -194,6 +194,21 @@ def case_report_pdf(conn, case_id: int, officer: str) -> bytes:
         story.append(Paragraph("Identifiers appearing in more than one file", H2))
         story.append(_table([["Kind", "Value", "Files"]] + [[P(l["kind"], SMALL), P(l["value"], SMALL),
                             P(", ".join(names[i] for i in l["file_ids"]), SMALL)] for l in links], [20 * mm, 50 * mm, W - 70 * mm]))
+    from core import records, timeline   # imported here: only the case report needs them
+    tl = timeline.build(conn, case_id)
+    recs = store.list_record_files(conn, case_id)
+    if recs:
+        story.append(Paragraph("Comparison with bank and call records", H2))
+        story.append(_table([["Record file", "Kind", "Rows", "SHA-256 (first 16)"]] + [[P(r["original_name"], SMALL), P(records.KINDS[r["kind"]], SMALL), P(r["n"], SMALL),
+                            P(r["sha256"][:16], SMALL)] for r in recs], [W - 90 * mm, 35 * mm, 15 * mm, 40 * mm]))
+        ms = records.match_payments(conn, case_id, tl)
+        words = {"differ": "Does not match", "missing": "Not in records", "unclear": "Check by eye", "agree": "Matches"}
+        if ms:
+            story += [Spacer(1, 4), _table([["Result", "Details"]] + [[P(words[m.status], SMALL), P(f"{m.title}. {m.detail}", SMALL)] for m in ms], [30 * mm, W - 30 * mm])]
+    clash = timeline.conflicts(tl)
+    if clash:
+        story.append(Paragraph("Contradictions between the files", H2))
+        story.append(_table([["Contradiction", "Details"]] + [[P(x.title, SMALL), P(x.detail, SMALL)] for x in clash], [60 * mm, W - 60 * mm]))
     for f in files:
         story.append(PageBreak())
         story += _file_section(conn, f)

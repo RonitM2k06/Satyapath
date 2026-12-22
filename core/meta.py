@@ -17,7 +17,7 @@ from typing import Optional
 
 from pypdf import PdfReader
 
-from core import intake
+from core import ai_label, intake
 from core.config import find_binary, load_config, resolve
 from core.models import Finding, ModuleResult
 from db import store
@@ -181,6 +181,7 @@ def analyse(file_id: int, conn=None, actor: str = "system", exiftool_exe: Option
                                "ExifTool", "exiftool_missing"))
             else:
                 checks += image_checks(md)
+            checks += ai_label.checks(path)
         store.clear_findings(conn, file_id, "C")
         findings = []
         for score, reason, ref, typ in checks:

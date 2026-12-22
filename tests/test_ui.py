@@ -131,3 +131,37 @@ def test_read_only_auditor_cannot_decide_or_export(env, monkeypatch):
     assert all(b.disabled for b in at.button if b.label.startswith("Build"))
     at = run("1_Upload.py", env, monkeypatch, user=viewer)
     assert next(b for b in at.button if b.label == "Ingest and analyse").disabled
+
+
+def test_timeline_page(env, monkeypatch):
+    at = run("6_Timeline.py", env, monkeypatch)
+    assert not at.exception, at.exception
+    html = " ".join(m.value for m in at.markdown)
+    assert "12 Dec 2026" in html and "19:11" in html          # upi_genuine_02.jpg
+    at.toggle[0].set_value(True).run()                         # "Show where" draws the crop
+    assert not at.exception, at.exception
+
+
+def test_records_page(env, monkeypatch):
+    from core import records
+    at = run("7_Records.py", env, monkeypatch)
+    assert not at.exception, at.exception
+    data = b"Date,UTR,Amount\n12/12/2026,680128713732,1200\n"      # upi_genuine_02.jpg shows 12,000 for this reference
+    t = records.read_table("b.csv", data)
+    rows, _ = records.parse(t, "bank", records.guess_columns(t.columns, "bank"))
+    conn = store.connect(env["db"])
+    rid = records.save(conn, env["case"], "b.csv", data, "bank", rows, "Officer X")
+    for page in ("7_Records.py", "6_Timeline.py"):
+        at = run(page, env, monkeypatch)
+        assert not at.exception, at.exception
+        assert "does not match the bank records" in " ".join(m.value for m in at.markdown)
+    from core import report
+    assert report.case_report_pdf(conn, env["case"], "Officer X")[:4] == b"%PDF"
+    store.delete_record_file(conn, rid)
+
+
+def test_ai_checks_page(env, monkeypatch):
+    at = run("8_AI_Checks.py", env, monkeypatch)
+    assert not at.exception, at.exception
+    html = " ".join(m.value for m in at.markdown)
+    assert "No AI label found" in html and "does not mean they are genuine" in html

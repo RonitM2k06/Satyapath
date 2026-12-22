@@ -329,6 +329,7 @@ def page_words(f, page_no: int, page_img_path) -> list[Word]:
 
 
 def analyse(file_id: int, conn=None, actor: str = "system", today: Optional[date] = None) -> ModuleResult:
+    from core import timeline   # imported here because timeline uses this module
     own = conn is None
     if own:
         conn = store.connect(resolve(load_config()["paths"]["db"]))
@@ -336,6 +337,7 @@ def analyse(file_id: int, conn=None, actor: str = "system", today: Optional[date
         f = intake.get_file_row(conn, file_id)
         store.clear_findings(conn, file_id, "D")
         store.clear_entities(conn, file_id)
+        store.clear_events(conn, file_id)
         findings, n_ent, sources = [], 0, set()
         for page_no, img_path in enumerate(intake.page_images(f), start=1):
             try:
@@ -348,6 +350,7 @@ def analyse(file_id: int, conn=None, actor: str = "system", today: Optional[date
                 continue
             sources |= {w.source for w in words}
             found, ents = rules(words, today)
+            timeline.record_page(conn, file_id, page_no, words)
             for e in ents:
                 store.add_entity(conn, file_id, e.kind, e.value, page=page_no, bbox=e.bbox)
                 n_ent += 1

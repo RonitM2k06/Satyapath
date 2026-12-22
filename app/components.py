@@ -30,7 +30,8 @@ FINDING_TITLES = {
     "date_mismatch": "Modified after it was captured", "camera_fields_missing": "Camera details missing",
     "no_metadata": "No metadata present", "exiftool_missing": "Metadata tool not installed", "pdf_editor": "PDF produced by an editor",
     "pdf_moddate_later": "PDF modified after creation", "pdf_incremental": "PDF edited by incremental update",
-    "pdf_edited_after_creation": "PDF edited after creation", "uncertain_ocr": "Text hard to read here", "ocr_unavailable": "OCR not available",
+    "pdf_edited_after_creation": "PDF edited after creation",
+    "ai_made_label": "File says it was made by AI", "ai_edited_label": "File says part of it was made by AI", "content_credentials": "Has Content Credentials", "uncertain_ocr": "Text hard to read here", "ocr_unavailable": "OCR not available",
 }
 DECISION_STYLE = {"accept": ("Accepted", "var(--ok)", "var(--ok-bg)"), "reject": ("Rejected", "var(--ink-600)", "var(--ink-100)"),
                   "correct": ("Corrected", "var(--accent-600)", "var(--accent-50)")}

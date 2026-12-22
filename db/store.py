@@ -187,6 +187,57 @@ def list_entities(conn, file_id: int) -> list[dict]:
     return [dict(r) for r in conn.execute("SELECT * FROM entities WHERE file_id = ? ORDER BY entity_id", (file_id,))]
 
 
+# ---- timeline events -------------------------------------------------------
+def add_event(conn, file_id: int, page: int, day: Optional[str], clock: Optional[str], detail: str = "", bbox=None) -> int:
+    x, y, w, h = (int(v) for v in bbox) if bbox else (None, None, None, None)
+    cur = conn.execute(
+        "INSERT INTO events (file_id, page, day, clock, detail, bbox_x, bbox_y, bbox_w, bbox_h) VALUES (?,?,?,?,?,?,?,?,?)",
+        (file_id, page, day, clock, detail, x, y, w, h),
+    )
+    conn.commit()
+    return cur.lastrowid
+
+
+def clear_events(conn, file_id: int) -> None:
+    conn.execute("DELETE FROM events WHERE file_id = ?", (file_id,))
+    conn.commit()
+
+
+def list_events(conn, file_id: int) -> list[dict]:
+    return [dict(r) for r in conn.execute("SELECT * FROM events WHERE file_id = ? ORDER BY event_id", (file_id,))]
+
+
+# ---- bank statements and call records -------------------------------------
+_REC = ("row_no", "day", "clock", "ref", "amount", "party", "other", "seconds", "detail")
+
+
+def add_record_file(conn, case_id: int, kind: str, name: str, sha256: str, actor: str, rows: list[dict]) -> int:
+    """The file and all its rows, or nothing if a row fails."""
+    with conn:
+        rid = conn.execute("INSERT INTO record_files (case_id, kind, original_name, sha256, added_by) VALUES (?,?,?,?,?)",
+                           (case_id, kind, name, sha256, actor)).lastrowid
+        conn.executemany(f"INSERT INTO records (record_id, {', '.join(_REC)}) VALUES (?{',?' * len(_REC)})",
+                         [(rid, *(r[k] for k in _REC)) for r in rows])
+    return rid
+
+
+def list_record_files(conn, case_id: int) -> list[dict]:
+    return [dict(r) for r in conn.execute(
+        "SELECT f.*, COUNT(r.row_id) AS n, MIN(r.day) AS first_day, MAX(r.day) AS last_day FROM record_files f"
+        " LEFT JOIN records r ON r.record_id = f.record_id WHERE f.case_id = ? GROUP BY f.record_id ORDER BY f.record_id", (case_id,))]
+
+
+def list_records(conn, case_id: int) -> list[dict]:
+    return [dict(r) for r in conn.execute(
+        "SELECT r.*, f.kind, f.original_name AS source FROM records r JOIN record_files f ON f.record_id = r.record_id"
+        " WHERE f.case_id = ? ORDER BY r.day, r.clock, r.row_id", (case_id,))]
+
+
+def delete_record_file(conn, record_id: int) -> None:
+    conn.execute("DELETE FROM record_files WHERE record_id = ?", (record_id,))
+    conn.commit()
+
+
 def entity_links(conn, case_id: int) -> list[dict]:
     """Entities (kind, value) that appear in 2+ files of the case, with the file ids."""
     rows = conn.execute(

@@ -71,6 +71,47 @@ CREATE TABLE IF NOT EXISTS entities (
     bbox_h    INTEGER
 );
 
+-- Dates and times read from the evidence, for the case timeline. day is NULL when only a time is shown (e.g. a chat marked TODAY).
+CREATE TABLE IF NOT EXISTS events (
+    event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    file_id  INTEGER NOT NULL REFERENCES files(file_id) ON DELETE CASCADE,
+    page     INTEGER NOT NULL DEFAULT 1,
+    day      TEXT,
+    clock    TEXT,
+    detail   TEXT,
+    bbox_x   INTEGER,
+    bbox_y   INTEGER,
+    bbox_w   INTEGER,
+    bbox_h   INTEGER
+);
+
+-- Bank statements and call records (CSV / Excel) imported into a case, and their rows.
+CREATE TABLE IF NOT EXISTS record_files (
+    record_id     INTEGER PRIMARY KEY AUTOINCREMENT,
+    case_id       INTEGER NOT NULL REFERENCES cases(case_id) ON DELETE CASCADE,
+    kind          TEXT NOT NULL CHECK (kind IN ('bank','calls')),
+    original_name TEXT NOT NULL,
+    sha256        TEXT NOT NULL,
+    added_by      TEXT NOT NULL,
+    added_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+
+CREATE TABLE IF NOT EXISTS records (
+    row_id    INTEGER PRIMARY KEY AUTOINCREMENT,
+    record_id INTEGER NOT NULL REFERENCES record_files(record_id) ON DELETE CASCADE,
+    row_no    INTEGER NOT NULL,
+    day       TEXT NOT NULL,
+    clock     TEXT,
+    ref       TEXT,
+    amount    REAL,
+    party     TEXT,
+    other     TEXT,
+    seconds   INTEGER,
+    detail    TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_records_file   ON records(record_id);
+CREATE INDEX IF NOT EXISTS idx_events_file    ON events(file_id);
 CREATE INDEX IF NOT EXISTS idx_files_case     ON files(case_id);
 CREATE INDEX IF NOT EXISTS idx_findings_file  ON findings(file_id);
 CREATE INDEX IF NOT EXISTS idx_custody_file   ON custody_log(file_id);
