@@ -80,6 +80,23 @@ LOGO_SVG = ('<svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d
             'stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>')
 
 
+SHIELD_SVG = ('<svg width="58" height="64" viewBox="0 0 64 72" fill="none" stroke="#fff"><path d="M32 3 6 13v22c0 17 11 29 26 34 15-5 26-17 26-34V13z" stroke-width="3"/>'
+              '<path d="M32 18v30M20 26h24M20 26l-6 12h12zM44 26l-6 12h12z" stroke-width="2.5"/></svg>')      # the team's shield with the scales of justice
+
+
+def status_bar(verdict: str, score: float, name: str) -> str:
+    """The strip at the top of Review: the conclusion, the score of the image checks, the file."""
+    tone = _tone(verdict)
+    icon = {"ok": "check_circle", "warn": "warning", "bad": "warning"}.get(tone, "help")
+    return (f'<div class="sp-status-bar"><div class="big {tone}">{ms(icon)}{escape(verdict)}</div><div><small>Image score</small><div class="n">{score:.0f} / 100</div></div>'
+            f'<div style="color:var(--ok);font-weight:600">{ms("check")} Analysis completed</div><div class="sp-caption">A risk indicator, not proof.</div><div class="file">{escape(name)}</div></div>')
+
+
+def risk_bars(items: Iterable[tuple[str, float, str]]) -> str:
+    """Column chart of (file name, score, verdict)."""
+    return '<div class="sp-bars">' + "".join(f'<div title="{escape(n)}: {s:.0f}, {escape(v)}">{s:.0f}<i style="height:{max(3, s * .75):.0f}%;color:var(--{_tone(v)})"></i><span>{escape(n)}</span></div>' for n, s, v in items) + "</div>"
+
+
 def logo(fill="#0B1F3A", stroke="#fff") -> str:
     return LOGO_SVG.format(fill=fill, stroke=stroke)
 
@@ -139,7 +156,7 @@ def page_header(title: str, subtitle: str = "", case: str = "", icon: str = "") 
     """Same header on every page: wordmark, case / page breadcrumb, the AI-assisted pill, then title and subtitle."""
     case_html = f'<span class="sep">/</span><span>{escape(case)}</span>' if case else ""
     st.markdown(
-        f'<div class="sp-topbar"><div class="sp-crumb"><span class="logo">{logo("#F28C28", "#0B1F3A")}</span>'
+        f'<div class="sp-topbar"><div class="sp-crumb"><span class="logo">{logo("#3D8BFF", "#fff")}</span>'
         f'<b>Satyapath</b>{case_html}<span class="sep">/</span><b>{escape(title)}</b></div>'
         f'<span class="sp-pill">{ms("verified_user")} {DISCLAIMER}</span></div>'
         f'<h1 class="sp-title">{escape(title)}</h1>' + (f'<div class="sp-sub">{escape(subtitle)}</div>' if subtitle else ""),
@@ -151,7 +168,10 @@ def section(title: str, hint: str = "") -> None:
 
 
 def card(**kw):
-    """A white bordered card: `with components.card(): ...`"""
+    """A bordered, glowing card: `with components.card(): ...`"""
+    if "key" not in kw:                                    # the key gives the card a CSS class; the count starts again on every run (theme.inject)
+        n = st.session_state["_cards"] = st.session_state.get("_cards", 0) + 1
+        kw["key"] = f"spcard{n}"
     return st.container(border=True, **kw)
 
 

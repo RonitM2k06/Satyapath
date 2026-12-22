@@ -52,7 +52,7 @@ def link_map(group):
     label = {"phone": "Phone", "UPI": "UPI ID", "account": "Account", "chat": "Messages"}
     for j, (kind, value, _) in enumerate(nodes):
         b = y(j, len(nodes))
-        out.append(f'<rect x="540" y="{b - 21}" width="296" height="42" rx="10" fill="#fff" stroke="{"var(--ink-500)" if kind == "chat" else "var(--accent)"}" stroke-width="1.5"/>'
+        out.append(f'<rect x="540" y="{b - 21}" width="296" height="42" rx="10" fill="var(--white)" stroke="{"var(--ink-500)" if kind == "chat" else "var(--accent)"}" stroke-width="1.5"/>'
                    f'<text x="554" y="{b - 3}" font-size="11" fill="var(--ink-500)">{label[kind]}</text><text x="554" y="{b + 13}" font-size="13.5" font-weight="600" fill="var(--ink-900)">{escape(cut(value, 36))}</text>')
     return f'<svg viewBox="0 0 840 {h}" style="width:100%;max-width:900px" role="img" aria-label="Map of linked cases">{"".join(out)}</svg>'
 

@@ -41,6 +41,8 @@ sel_id = st.session_state.get("finding_id")
 if sel_id not in {x.finding_id for x in findings}:
     sel_id = None
 
+if r:
+    st.markdown(C.status_bar(crosscheck.verdict(r.verdict, clash.get(fid)), r.score, f.original_name), unsafe_allow_html=True)
 left, right = st.columns([3, 2.3], gap="large")
 
 # ---------------------------------------------------------------- left: viewer
@@ -52,18 +54,23 @@ with left:
                 st.session_state["page"] = 1
             k1, k2, k4 = st.columns([1.1, 3.4, 1.9], vertical_alignment="bottom")
             page = k1.number_input("Page", 1, pages, key="page", disabled=pages == 1)
-            mode = k2.segmented_control("View", ["Original", "Heatmap"], default="Original", key="view_mode") or "Original"
+            mode = k2.segmented_control("View", ["Original", "Heatmap", "Side by side"], default="Side by side", key="view_mode") or "Original"
             boxes = k4.toggle("Show boxes", value=True)
             heat = None
-            if mode == "Heatmap":
+            if mode != "Original":
                 av = render.available_heatmaps(f, int(page))
                 if av:
                     heat = st.segmented_control("Heatmap method", av, default=av[0], format_func=lambda m: render.HEATMAP_METHODS[m], key=f"heat_{fid}") or av[0]
                 else:
                     st.caption("No heatmap for this page (PDF text edits leave no pixel trace).")
             try:
-                img = render.render(f, int(page), heat, findings if boxes else [x for x in findings if x.finding_id == sel_id], sel_id)
-                st.image(img, width="stretch")
+                shown = findings if boxes else [x for x in findings if x.finding_id == sel_id]
+                if mode == "Side by side" and heat:
+                    for col, label, method in zip(st.columns(2), ("Original evidence", "Tampering heatmap"), (None, heat)):
+                        col.markdown(f'<div class="sp-cmp">{label}</div>', unsafe_allow_html=True)
+                        col.image(render.render(f, int(page), method, shown, sel_id), width="stretch")
+                else:
+                    st.image(render.render(f, int(page), heat, shown, sel_id), width="stretch")
             except Exception:  # noqa: BLE001
                 C.empty_state("broken_image", "Could not draw this page", "The working copy may be missing or unreadable.")
             st.markdown(f'<div class="sp-caption">{f.original_name} · page {int(page)} of {pages}'

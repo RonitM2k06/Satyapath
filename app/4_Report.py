@@ -41,7 +41,7 @@ with left:
             except Exception:  # noqa: BLE001
                 a.caption("Preview not available.")
             r = res[top.file_id]
-            b.markdown(f'<div class="sp-fname" style="font-size:15px">{top.original_name}</div><div style="margin:8px 0">{C.verdict_badge(crosscheck.CONTRADICTED, "by other evidence") if crosscheck.standing(clash.get(top.file_id)) else C.verdict_badge(r.verdict, r.confidence)}</div>'
+            b.markdown(f'<div class="sp-fname" style="font-size:15px">{top.original_name}</div><div style="margin:8px 0">{C.verdict_badge(crosscheck.CONTRADICTED) + '<span class="sp-conf">by other evidence</span>' if crosscheck.standing(clash.get(top.file_id)) else C.verdict_badge(r.verdict, r.confidence)}</div>'
                        f'{C.score_bar(r.score, r.verdict)}<div style="margin-top:10px">{C.hash_pill(top.sha256)}</div>'
                        f'<div class="sp-fsub" style="margin-top:8px">{len([x for x in fnd if x.score > 0])} finding(s) · modules {C.module_chips(r.module_scores)}</div>', unsafe_allow_html=True)
         st.markdown('<div style="margin-top:12px;font-size:13.5px;color:var(--ink-700);line-height:1.9">'

@@ -57,14 +57,14 @@ def meter(title, value, text, zones, low, high):
 
 CSS = """
 *{box-sizing:border-box;margin:0}body{font-family:Inter,"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;background:transparent;color:#EAF0F8}
-.p{background:linear-gradient(160deg,#12294A,#08152A);border-radius:16px;padding:26px 28px 24px;overflow:hidden}
+.p{background:linear-gradient(160deg,#0F2A63,#081330);border:1px solid rgba(61,139,255,.45);border-radius:16px;padding:26px 28px 24px;overflow:hidden}
 .v{display:flex;gap:18px;align-items:center}.ic{width:60px;height:60px;border-radius:50%;display:grid;place-items:center;flex:none}
 .bad .ic{background:#E5484D}.warn .ic{background:#D98A12}.ok .ic{background:#1E8E5A}
 h1{font-size:30px;line-height:1.15;letter-spacing:-.02em}.v p{color:#B9C6D8;font-size:15px;margin-top:5px;line-height:1.4}
 .t{margin-top:24px}.th{display:flex;justify-content:space-between;gap:14px;font-size:13px;color:#B9C6D8;margin-bottom:8px}.th b{color:#fff;font-weight:600}
 .th span:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.w{display:flex;gap:14px;align-items:center}button{width:46px;height:46px;border-radius:50%;border:0;background:#F28C28;cursor:pointer;display:grid;place-items:center;flex:none}
-button:hover{background:#FFA64D}button:focus-visible{outline:3px solid #fff}canvas{width:100%;height:84px;cursor:pointer;display:block}
+.w{display:flex;gap:14px;align-items:center}button{width:46px;height:46px;border-radius:50%;border:0;background:#3D8BFF;cursor:pointer;display:grid;place-items:center;flex:none}
+button:hover{background:#6BA8FF}button:focus-visible{outline:3px solid #fff}canvas{width:100%;height:84px;cursor:pointer;display:block}
 .l{display:flex;gap:18px;font-size:12px;color:#B9C6D8;margin-top:14px;flex-wrap:wrap}.l i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
 .ms{display:grid;grid-template-columns:1fr 1fr;gap:32px;margin-top:24px;padding-top:20px;border-top:1px solid rgba(255,255,255,.12)}
 .mt{display:flex;justify-content:space-between;font-size:13px;color:#B9C6D8;margin-bottom:12px}.mt b{color:#fff;font-size:15px}

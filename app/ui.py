@@ -45,7 +45,7 @@ def sidebar():
     """Brand, case picker, navigation, officer name, footer. Returns (conn, case or None, officer)."""
     c = conn()
     with st.sidebar:
-        st.markdown(f'<div class="sp-brand"><div class="mark">{C.logo("#0B1F3A", "#F28C28")}</div><div><div class="name">SATYAPATH</div>'
+        st.markdown(f'<div class="sp-brand big">{C.SHIELD_SVG}<div><div class="name">SATYAPATH</div>'
                     f'<div class="tag">Digital evidence triage</div></div></div>', unsafe_allow_html=True)
         cases = store.list_cases(c)
         case = None

@@ -27,7 +27,7 @@ left, right = st.columns([5, 4], gap="large")
 with left:
     st.markdown(
         f'<div class="sp-hero" style="min-height:430px;display:flex;flex-direction:column;justify-content:space-between">'
-        f'<div style="display:flex;align-items:center;gap:12px;position:relative;z-index:1"><div class="sp-brand" style="padding:0"><div class="mark">{C.logo("#0B1F3A", "#F28C28")}</div>'
+        f'<div style="display:flex;align-items:center;gap:12px;position:relative;z-index:1"><div class="sp-brand" style="padding:0">{C.SHIELD_SVG}'
         f'<div><div class="name">SATYAPATH</div><div class="tag" style="color:#B7C6DC">Digital evidence triage</div></div></div></div>'
         f'<div style="position:relative;z-index:1"><h2 style="font-size:32px;line-height:1.15">Find what was altered.<br>Decide with evidence.</h2>'
         f'<p>Satyapath checks photos, screenshots and PDFs for edited regions, swapped emblems, rewritten metadata and inconsistent text, and explains every finding in plain language.</p></div>'

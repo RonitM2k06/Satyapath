@@ -1,5 +1,6 @@
 """Home: hero, portfolio stats, recent cases, new case."""
 import sys
+from html import escape
 from pathlib import Path
 
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1])]
@@ -9,6 +10,7 @@ import streamlit as st
 import auth
 import components as C
 import ui
+from core import crosscheck
 from db import store
 
 c, case, officer = ui.page("Home", "Your cases at a glance")
@@ -31,6 +33,26 @@ C.stat_strip([C.stat_tile("Cases", len(cases), "folder", "navy"), C.stat_tile("F
               C.stat_tile("Flagged for review", tot["flagged"], "flag", "warn", f"score ≥ {ui.flagged_threshold():.0f}, or contradicted"),
               C.stat_tile("Pending your review", tot["pending"], "pending_actions", "accent", "flagged, findings not yet decided")])
 
+recent = []
+for k in cases[:8]:
+    clash = crosscheck.conflicts(c, k.case_id)
+    for f in store.list_files(c, k.case_id):
+        r = store.get_result(c, f.file_id)
+        if r:
+            recent.append((f, r, crosscheck.verdict(r.verdict, clash.get(f.file_id)), k))
+recent.sort(key=lambda x: (x[2] != crosscheck.CONTRADICTED, -x[1].score, -x[0].file_id))
+if recent:
+    p, q = st.columns(2, gap="medium")
+    with p:
+        C.section("Risk scores", "image checks; red = contradicted by other evidence")
+        with C.card():
+            st.markdown(C.risk_bars((f.original_name, r.score, v) for f, r, v, _ in recent[:10]), unsafe_allow_html=True)
+    with q:
+        C.section("Look at these first")
+        with C.card():
+            st.markdown('<table class="sp-act">' + "".join(f'<tr><td><b>{escape(f.original_name)}</b><div class="sp-fsub">#{k.case_id} · {escape(k.title)}</div></td><td style="text-align:right">{C.verdict_badge(v)}</td></tr>'
+                                                           for f, r, v, k in recent[:4]) + "</table>", unsafe_allow_html=True)
+
 left, right = st.columns([3, 2], gap="large")
 with left:
     C.section("Recent cases", f"{len(cases)} total")
@@ -40,7 +62,7 @@ with left:
         o = per_case[k.case_id]
         active = k.case_id == st.session_state.get("case_id")
         with C.card():
-            a, b = st.columns([5, 1.3], vertical_alignment="center")
+            a, b = st.columns([5, 1.9], vertical_alignment="center")
             a.markdown(f'<div class="sp-fname" style="font-size:15px">#{k.case_id} · {k.title}'
                        + (' <span class="sp-badge none" style="margin-left:6px">Active</span>' if active else "") + "</div>"
                        f'<div class="sp-fsub">Officer {k.officer_name} · created {C.fmt_dt(k.created_at)}</div>'
