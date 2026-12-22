@@ -18,6 +18,7 @@ RATE, MAX_S = 16000, 300
 FILES = {"spectra": "spectra-0.onnx", "voiceguard": "voiceguard/model.onnx", "indictts": "voice.onnx"}
 NAMES = {"spectra": "Spectra-0", "voiceguard": "VoiceGuard Indic", "indictts": "IndicTTS detector"}
 WINDOW = {"spectra": (64600, 32300), "voiceguard": (64600, 32300), "indictts": (32000, 16000)}      # samples heard at a time, step
+NOISY_DB, SURE_REAL = 19.0, 1.0      # measured on Hindi clips with added noise: missed clones fell below one of these, 95% of clean real voices were above both
 SPECTRA_THR = -1.0625009      # the authors' cut-off on the "genuine" output; voice_model/calibrate.py can write a better one for Indian voices
 TYPES = ["mpeg", "mpga", "ogg", "opus", "mp3", "m4a", "wav", "flac", "aac", "mp4", "amr", "webm", "3gp"]
 
@@ -99,12 +100,22 @@ def margin(kind: str, net, v: np.ndarray, thr: float = SPECTRA_THR) -> float:
     return float(thr - z[1] if kind == "spectra" else z[0] if kind == "voiceguard" else z[1] - z[0])      # Spectra: output 1 = genuine. IndicTTS: output 1 = AI
 
 
+def clarity(x: np.ndarray) -> float:
+    """dB between the loud and the quiet moments of a recording. Background noise fills the quiet moments, so it lowers this."""
+    n = RATE * 30 // 1000
+    m = len(x) // n
+    if m < 5:
+        return 99.0
+    p = 10 * np.log10((x[:m * n].reshape(m, n) ** 2).mean(axis=1) + 1e-10)
+    return float(np.percentile(p, 90) - np.percentile(p, 10))
+
+
 def _sig(d: float) -> float:
     return float(1 / (1 + np.exp(-np.clip(d, -50, 50))))
 
 
 def check(data: bytes, kind: str | None = None, hindi_english: bool = False) -> dict:
-    """{'level': 'ai' | 'unclear' | 'none' | None (silent), 'parts': [(start second, 0-1)], 'score', 'peak', 'seconds', 'kind', 'window' (seconds)}. 0-1: higher = more like an AI voice, 0.5 = cut-off."""
+    """{'level': 'ai' | 'unclear' | 'noisy' | 'none' | None (silent), 'parts': [(start second, 0-1)], 'score', 'peak', 'seconds', 'kind', 'window' (seconds)}. 0-1: higher = more like an AI voice, 0.5 = cut-off."""
     kind = kind or installed()[0]
     x = load(data)
     w = windows(x, kind)
@@ -113,7 +124,10 @@ def check(data: bytes, kind: str | None = None, hindi_english: bool = False) -> 
     m = [margin(kind, net, v, thr) for _, v in w]
     r = [_sig(d) for d in m]
     score = None if not m else float(np.mean(r)) if kind == "indictts" else _sig(float(np.mean(m)))
-    # Between the authors' cut-off and ours a voice is undecided: no real Hindi voice in our test fell there, but many in other languages did.
-    lo, avg = sorted((thr, SPECTRA_THR)), thr - float(np.mean(m)) if m else 0.0
-    level = None if not m else ("ai" if avg <= lo[0] else "unclear" if avg <= lo[1] else "none") if kind == "spectra" else "ai" if score >= .5 else "unclear" if max(r) >= .5 else "none"
+    level = None
+    if m and kind != "spectra":
+        level = "ai" if score >= .5 else "unclear" if max(r) >= .5 else "none"
+    elif m:                                   # avg = the detector's "genuine" output
+        avg = thr - float(np.mean(m))
+        level = "ai" if avg <= thr else "noisy" if clarity(x) < NOISY_DB else "unclear" if avg <= SURE_REAL else "none"
     return dict(level=level, parts=[(t, q) for (t, _), q in zip(w, r)], score=score, peak=max(r, default=None), seconds=len(x) / RATE, kind=kind, window=WINDOW[kind][0] / RATE)

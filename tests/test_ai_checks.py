@@ -150,16 +150,38 @@ def test_calibration_uses_one_half_and_reports_the_other():
     assert -7 < thr < -3 and calibrate.rates(held, thr)[0] > .95 and calibrate.rates(held, thr)[1] < .05
 
 
+def speech(seconds, noise=0.0):
+    """Loud and quiet half-seconds, like talking with pauses."""
+    n = int(8000 * seconds)
+    t = np.arange(n)
+    x = np.sin(t * .2) * .3 * ((t // 4000) % 2 == 0) + np.random.default_rng(0).normal(0, noise + 1e-4, n)
+    b = io.BytesIO()
+    with wave.open(b, "wb") as w:
+        w.setparams((1, 2, 8000, 0, "NONE", ""))
+        w.writeframes((np.clip(x, -1, 1) * 32767).astype("<i2").tobytes())
+    return b.getvalue()
+
+
+def test_noise_is_reported_instead_of_a_clean_result(tmp_path, monkeypatch):
+    pytest.importorskip("av")
+    monkeypatch.setattr(voice, "DIR", tmp_path)
+    for value, noise, level in ((3.0, 0, "none"), (3.0, .1, "noisy"), (-5.0, .1, "ai")):
+        voice._net.cache_clear()
+        stand_in(tmp_path / "spectra-0.onnx", [1, 64600], lambda h: [h.make_node("ReduceMean", ["x"], ["m"], axes=[1], keepdims=1), h.make_node("Mul", ["m", "zero"], ["z"]), h.make_node("Add", ["z", "c"], ["y"])],
+                 [("zero", np.float32(0)), ("c", np.array([[0, value]], np.float32))])
+        assert voice.check(speech(5, noise), hindi_english=True)["level"] == level
+
+
 def test_grey_zone_is_unclear_not_clean(tmp_path, monkeypatch):
     pytest.importorskip("av")
     monkeypatch.setattr(voice, "DIR", tmp_path)
     (tmp_path / "spectra.json").parent.mkdir(exist_ok=True)
     (tmp_path / "spectra.json").write_text('{"threshold": -3.7}')
-    for value, level in ((-5.0, "ai"), (-3.6, "unclear"), (-1.2, "unclear"), (0.5, "none")):
+    for value, level in ((-5.0, "ai"), (-3.6, "unclear"), (-1.2, "unclear"), (0.5, "unclear"), (2.0, "none")):
         voice._net.cache_clear()
         stand_in(tmp_path / "spectra-0.onnx", [1, 64600], lambda h: [h.make_node("ReduceMean", ["x"], ["m"], axes=[1], keepdims=1), h.make_node("Mul", ["m", "zero"], ["z"]), h.make_node("Add", ["z", "c"], ["y"])],
                  [("zero", np.float32(0)), ("c", np.array([[0, value]], np.float32))])
-        assert voice.check(wav(5))["level"] == level
+        assert voice.check(speech(5))["level"] == level
 
 
 def test_hindi_uses_the_original_cutoff(tmp_path, monkeypatch):
@@ -170,4 +192,4 @@ def test_hindi_uses_the_original_cutoff(tmp_path, monkeypatch):
     stand_in(tmp_path / "spectra-0.onnx", [1, 64600], lambda h: [h.make_node("ReduceMean", ["x"], ["m"], axes=[1], keepdims=1), h.make_node("Mul", ["m", "zero"], ["z"]), h.make_node("Add", ["z", "c"], ["y"])],
              [("zero", np.float32(0)), ("c", np.array([[0, -3.0]], np.float32))])
     assert voice.check(wav(5), hindi_english=True)["level"] == "ai" and voice.check(wav(5), hindi_english=True)["score"] > .8
-    assert voice.check(wav(5))["level"] == "unclear"
+    assert voice.check(speech(5))["level"] == "unclear"

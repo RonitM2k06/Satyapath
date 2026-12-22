@@ -117,6 +117,8 @@ with tab_voice:
                         result("none", "No clear sound", up.name, "The recording is silent or too quiet to check.")
                     elif r["level"] == "ai":
                         result("warn", "Possible AI voice", up.name, f"Average {r['score']:.2f}. Send the recording to a forensic lab before relying on this.")
+                    elif r["level"] == "noisy":
+                        result("warn", "Too noisy to be sure", up.name, f"Average {r['score']:.2f}. No sign of an AI voice was found, but background noise can hide one. Ask for a clearer recording or the original file.")
                     elif r["level"] == "unclear":
                         result("warn", "Unclear", up.name, f"Average {r['score']:.2f}. Between the real and the AI voices in our tests, so it is undecided. Send it to a forensic lab.")
                     else:

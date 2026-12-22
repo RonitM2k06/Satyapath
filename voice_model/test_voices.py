@@ -26,10 +26,10 @@ for kind in ("real", "fake"):
     for f in sorted(p for p in (root / kind).glob("*") if p.suffix.lower().lstrip(".") in voice.TYPES):
         line, t = "", time.time()
         for k in have:
-            try: s = voice.check(make(f.read_bytes()), k, hindi_english="--other" not in sys.argv)["score"]
+            try: v = voice.check(make(f.read_bytes()), k, hindi_english="--other" not in sys.argv); s = v["score"]
             except voice.VoiceError as e: s = None; print(f"  {f.name}: {e}")
             if s is not None: res[k][kind].append(s)
-            line += f"{'-' if s is None else format(s, '.3f'):>20}"
+            line += f"{'-' if s is None else format(s, '.3f') + ' ' + v['level']:>20}"
         print(f"{(kind + '/' + f.name)[:51]:<52}{line}   ({time.time() - t:.1f}s)", flush=True)
 print()
 for k in have:
