@@ -79,8 +79,45 @@ def test_malformed_utr_label_on_previous_line():
     assert text.rules(good, TODAY)[0] == []
 
 
-def test_two_different_amounts_conflict():
+def test_different_labels_do_not_conflict():
+    # Only the same label with different values is a conflict; "Paid" and "Total" are different labels.
     ws = line("Paid", "₹5,000", lid=1, y=10) + line("Total", "₹50,000", lid=2, y=40)
+    assert "conflicting_values" not in kinds(text.rules(ws, TODAY)[0])
+
+
+def test_us_date_is_ambiguous_info_not_impossible():
+    found, _ = text.rules(line("Date", "6/20/2007"), TODAY)
+    assert kinds(found) == ["ambiguous_date_format"] and found[0][0] == 0.0
+
+
+def test_truly_impossible_date_stays_medium():
+    found, _ = text.rules(line("Date", "45/13/2026"), TODAY)
+    assert kinds(found) == ["impossible_date"] and found[0][0] == 0.5
+
+
+def test_multi_item_receipt_has_no_conflict():
+    ws = (line("Rice", "Rs", "120.00", lid=1, y=10) + line("Dal", "Rs", "80.00", lid=2, y=40)
+          + line("Tea", "Rs", "20.00", lid=3, y=70) + line("Subtotal", "Rs", "220.00", lid=4, y=100)
+          + line("Tax", "Rs", "11.00", lid=5, y=130) + line("Cash", "Rs", "300.00", lid=6, y=160)
+          + line("Change", "Rs", "69.00", lid=7, y=190))
+    found, ents = text.rules(ws, TODAY)
+    assert len([e for e in ents if e.kind == "amount"]) >= 7
+    assert "conflicting_values" not in kinds(found)
+
+
+def test_two_different_total_lines_conflict():
+    ws = line("Total", "₹500", lid=1, y=10) + line("Total", "₹900", lid=2, y=40)
+    found = text.rules(ws, TODAY)[0]
+    assert kinds(found) == ["conflicting_values"] and found[0][0] == 0.5
+
+
+def test_two_unlabelled_12_digit_numbers_do_not_conflict():
+    ws = line("488736585700", lid=1, y=10) + line("123456789012", lid=2, y=40)
+    assert "conflicting_values" not in kinds(text.rules(ws, TODAY)[0])
+
+
+def test_two_labelled_utrs_conflict():
+    ws = line("UTR", "488736585700", lid=1, y=10) + line("RRN", "123456789012", lid=2, y=40)
     assert kinds(text.rules(ws, TODAY)[0]) == ["conflicting_values"]
 
 

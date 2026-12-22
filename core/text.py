@@ -55,6 +55,8 @@ class Entity:
     raw: str
     bbox: tuple[int, int, int, int]
     line_text: str = ""
+    label: str = ""                  # amounts: the text right before the amount on its line, normalised
+    labelled: bool = False           # txn: a UTR/RRN label is on the same line or the line above
 
 
 # ---- text acquisition ----------------------------------------------------------------
@@ -167,11 +169,15 @@ def extract_entities(lines: list[Line]) -> tuple[list[Entity], list[tuple]]:
     for i, ln in enumerate(lines):
         t = ln.text
         for m in _AMOUNT.finditer(t):
-            ents.append(Entity("amount", _norm_amount(m.group(1), m.group(2)), m.group(0), _span_bbox(ln, *m.span()), t))
+            label = re.sub(r"[^a-z]+", " ", t[:m.start()].lower()).strip()
+            ents.append(Entity("amount", _norm_amount(m.group(1), m.group(2)), m.group(0), _span_bbox(ln, *m.span()), t, label=label))
         for m in _DATE_NUM.finditer(t):
             d = _parse_date(*m.groups())
             if d:
                 ents.append(Entity("date", d.isoformat(), m.group(0), _span_bbox(ln, *m.span()), t))
+            elif _parse_date(m.group(2), m.group(1), m.group(3)):
+                # valid only as month/day (e.g. 6/20/2007 in US format): ambiguous, not impossible
+                bad.append(("date_ambiguous", m.group(0), _span_bbox(ln, *m.span()), t, "valid only as month/day"))
             elif 1 <= int(m.group(1)) <= 99:
                 bad.append(("date", m.group(0), _span_bbox(ln, *m.span()), t, "impossible calendar date"))
         for m in _DATE_TXT.finditer(t):
@@ -189,7 +195,7 @@ def extract_entities(lines: list[Line]) -> tuple[list[Entity], list[tuple]]:
         # UTR / RRN: 12 digits; label lines (or the line right below a label) with other digit counts are malformed
         labelled = bool(_UTR_LABEL.search(t)) or (i > 0 and _UTR_LABEL.search(lines[i - 1].text) and not re.search(r"\d", lines[i - 1].text))
         for m in _UTR.finditer(t):
-            ents.append(Entity("txn", m.group(1), m.group(0), _span_bbox(ln, *m.span()), t))
+            ents.append(Entity("txn", m.group(1), m.group(0), _span_bbox(ln, *m.span()), t, labelled=labelled))
         if labelled:
             joined = re.sub(r"(?<=\d)[ \-](?=\d)", "", t)
             for m in re.finditer(r"(?<![\w])([0-9OIl|]{6,20}|\d[\dA-Za-z]{5,19})(?![\w])", joined):
@@ -238,6 +244,8 @@ def words_to_number(s: str) -> Optional[int]:
     return total + cur
 
 
+SAME_LABEL_AMOUNT_LABELS = {"total", "grand total", "total amount", "amount", "amt", "net amount",
+                            "amount due", "amount payable"}
 _WORDS_AMT = re.compile(r"(?:rupees\s+)?((?:[A-Za-z]+[\s\-]+)*?[A-Za-z]+)\s+(?:rupees\s+)?only\b", re.I)
 
 
@@ -259,6 +267,10 @@ def rules(words: list[Word], today: Optional[date] = None) -> tuple[list[tuple],
             out.append(_f("medium", "malformed_utr", f"UTR/transaction reference '{raw}' is malformed ({why}).", bbox, "UTR"))
         elif kind == "date":
             out.append(_f("medium", "impossible_date", f"'{raw}' is not a real calendar date.", bbox, "date"))
+        elif kind == "date_ambiguous":
+            out.append(_f("info", "ambiguous_date_format",
+                          f"'{raw}' is ambiguous: it is a real date only if read as month/day, so the day and month order is unclear.",
+                          bbox, "date"))
     for e in ents:
         if e.kind == "date" and date.fromisoformat(e.value) > today:
             out.append(_f("medium", "future_date", f"Date '{e.raw}' is after today ({today:%d %b %Y}).", e.bbox, "date"))
@@ -273,17 +285,26 @@ def rules(words: list[Word], today: Optional[date] = None) -> tuple[list[tuple],
                 out.append(_f("high", "amount_words_mismatch",
                               f"Amount in words '{m.group(0)}' = {n:,} does not match the amount in digits ({shown}).",
                               _union([_span_bbox(ln, *m.span())] + [a.bbox for a in amounts]), "amount"))
-    distinct = {}
+    # Same label, different value (e.g. two "Total" lines). Line items, subtotal, tax, cash and change never qualify.
+    by_label: dict[str, dict[str, Entity]] = {}
     for a in amounts:
-        distinct.setdefault(a.value, a)
-    if len(distinct) > 1:
-        vals = ", ".join(a.raw for a in distinct.values())
-        out.append(_f("medium", "conflicting_values", f"The document shows {len(distinct)} different amounts ({vals}).",
-                      _union([a.bbox for a in distinct.values()]), "amount"))
-    utrs = {e.value for e in ents if e.kind == "txn"}
+        if a.label in SAME_LABEL_AMOUNT_LABELS:
+            by_label.setdefault(a.label, {}).setdefault(a.value, a)
+    for label, vals in by_label.items():
+        if len(vals) > 1:
+            shown = ", ".join(a.raw for a in vals.values())
+            out.append(_f("medium", "conflicting_values",
+                          f"The document shows two different '{label}' amounts ({shown}).",
+                          _union([a.bbox for a in vals.values()]), "amount"))
+    # UTR/RRN: only numbers that carry a UTR/RRN label count.
+    utrs: dict[str, Entity] = {}
+    for e in ents:
+        if e.kind == "txn" and e.labelled:
+            utrs.setdefault(e.value, e)
     if len(utrs) > 1:
-        out.append(_f("medium", "conflicting_values", f"The document shows {len(utrs)} different UTR/RRN numbers ({', '.join(sorted(utrs))}).",
-                      _union([e.bbox for e in ents if e.kind == "txn"]), "UTR"))
+        out.append(_f("medium", "conflicting_values",
+                      f"The document shows {len(utrs)} different UTR/RRN numbers ({', '.join(sorted(utrs))}).",
+                      _union([e.bbox for e in utrs.values()]), "UTR"))
     for ln in lines:
         low = ln.text.lower()
         for p in SCAM_PHRASES:
