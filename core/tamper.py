@@ -333,6 +333,9 @@ def jpeg_grid(img: np.ndarray, source_jpeg: bool = True) -> MapResult:
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY).astype(np.float32) - 128.0
     cands: list[tuple[float, int, int, int, int, float]] = []   # (E, x, y, w, h, meanz)
     bz = np.zeros((H // 8, W // 8), np.float32)
+    # A block is only ever used if GRID_MIN_BIG coefficients reach the finest table, so blocks without them (blank paper)
+    # are skipped. This changes the cost, not the result.
+    qmin = _qtable(max(GRID_QS))[_ZZ_U, _ZZ_V]
     for oy in range(8):
         for ox in range(8):
             if time.perf_counter() - t0 > GRID_BUDGET_S:
@@ -342,9 +345,14 @@ def jpeg_grid(img: np.ndarray, source_jpeg: bool = True) -> MapResult:
             if nby < 2 or nbx < 2:
                 continue
             blk = gray[oy:oy + nby * 8, ox:ox + nbx * 8].reshape(nby, 8, nbx, 8).transpose(0, 2, 1, 3)
-            coef = (_DCT_M @ blk @ _DCT_M.T)[..., _ZZ_U, _ZZ_V]           # (nby, nbx, GRID_NCO)
+            ay, ax = np.nonzero(np.ptp(blk.reshape(nby, nbx, 64), axis=-1) >= 2)      # flat blocks have no AC energy
+            coef = (_DCT_M @ blk[ay, ax] @ _DCT_M.T)[:, _ZZ_U, _ZZ_V]     # (active blocks, GRID_NCO)
+            act = (np.abs(coef) >= qmin).sum(-1) >= GRID_MIN_BIG
+            ay, ax, coef = ay[act], ax[act], coef[act]
+            if len(ay) < MIN_TEXTURED:
+                continue
             for q in GRID_QS:
-                r = coef / _qtable(q)[_ZZ_U, _ZZ_V]
+                r = coef / _qtable(q)[_ZZ_U, _ZZ_V].astype(np.float32)
                 big = np.abs(r) >= 1.0
                 cnt = big.sum(-1)
                 valid = cnt >= GRID_MIN_BIG
@@ -357,6 +365,9 @@ def jpeg_grid(img: np.ndarray, source_jpeg: bool = True) -> MapResult:
                     continue
                 if conf.sum() < GRID_MIN_BLOCKS:
                     continue
+                zmap = np.zeros((nby, nbx), np.float32)
+                zmap[ay, ax] = z
+                z, conf = zmap, zmap > GRID_Z
                 n, lab, stats, _ = cv2.connectedComponentsWithStats(conf.astype(np.uint8), connectivity=8)
                 # One pass over the image gives every component's pixels (row-major, as np.nonzero(lab == c) would).
                 keep = [c for c in range(1, n) if stats[c, cv2.CC_STAT_AREA] >= GRID_MIN_BLOCKS]
@@ -413,38 +424,60 @@ def _merge_regions(regions: list[Region], gap: int) -> list[Region]:
 
 # ---- copy-move (SIFT self-matching) ---------------------------------------------------
 CM_MAX_KP = 20000     # SIFT keypoints kept per page; 5000 starved dense scans (the clone region lost its keypoints)
-CM_RATIO = 0.6
+CM_RATIO = 0.72          # 0.6 missed rescaled clones; chosen on DEV clones + genuine pages
 CM_MIN_DIST = 20
 CM_EPS = 10.0            # DBSCAN radius on offset vectors (px); allows ~0.9-1.1x rescaled clones
 CM_MIN_MATCHES = 8
-CM_MIN_AREA_FRAC = 0.002
+CM_MIN_AREA_FRAC = 0.0   # off: a share-of-page limit threw away small edits on large scans (CM_MIN_SIDE still applies)
 CM_MIN_SIDE = 32         # thinner clusters are repeated glyphs on a text line
+CM_MIN_SIDE_PDF = 48     # rendered PDF pages: a repeated word is pixel-identical by construction, so one text line is no evidence
 CM_PAD = 8
 CM_TEXT_H = 120         # a purely horizontal shift with boxes shorter than this = the same words on one text line
-CM_MAX_ASPECT = 6.0     # long thin strips = repeated text columns/lines
+CM_MAX_ASPECT = 5.0     # long thin strips = repeated text columns/lines (looser matching finds more of them)
+CM_LONG_SIDE = 2400     # SIFT runs on the page scaled to this long side; a 35 MP scan needed over 7 GB otherwise
 CM_BUDGET_S = 4.0       # copy-move stops after this many seconds and says so (never a silent clean result)
-GRID_BUDGET_S = 4.0     # JPEG grid check stops after this many seconds and says so
+GRID_BUDGET_S = 8.0     # JPEG grid check stops after this many seconds and says so
 
 
-def copy_move(img: np.ndarray) -> MapResult:
+def _self_match(des: np.ndarray, chunk: int = 1024) -> tuple[np.ndarray, np.ndarray]:
+    """(indices, distances) of the two nearest OTHER descriptors of every descriptor, in blocks so memory stays small."""
+    d = des.astype(np.float32)
+    sq = (d * d).sum(1)
+    idx, dist = np.empty((len(d), 2), np.int64), np.empty((len(d), 2), np.float32)
+    for i in range(0, len(d), chunk):
+        D = sq[i:i + chunk, None] + sq[None] - 2.0 * (d[i:i + chunk] @ d.T)
+        n = len(D)
+        D[np.arange(n), i + np.arange(n)] = np.inf                # skip the self-match
+        part = np.argpartition(D, 1, axis=1)[:, :2]
+        v = np.take_along_axis(D, part, 1)
+        o = np.argsort(v, axis=1)
+        idx[i:i + n] = np.take_along_axis(part, o, 1)
+        dist[i:i + n] = np.sqrt(np.maximum(np.take_along_axis(v, o, 1), 0))
+    return idx, dist
+
+
+def copy_move(img: np.ndarray, rendered_pdf: bool = False) -> MapResult:
     """Copy-move: SIFT keypoints matched against the same image; pairs clustered by offset (DBSCAN) and verified
     with a RANSAC similarity transform. Each region is a target box linked to its source box (Region.pair).
     Repeated glyphs (thin clusters), self-similar emblems (source and target overlap) and tiny areas are ignored."""
     from sklearn.cluster import DBSCAN
+    min_side = CM_MIN_SIDE_PDF if rendered_pdf else CM_MIN_SIDE
     t0 = time.perf_counter()
     incomplete = False
     H, W = img.shape[:2]
     heat = np.zeros((H, W), np.uint8)
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    s = min(1.0, CM_LONG_SIDE / max(H, W))
+    if s < 1.0:
+        gray = cv2.resize(gray, None, fx=s, fy=s, interpolation=cv2.INTER_AREA)
     kps, des = cv2.SIFT_create(nfeatures=CM_MAX_KP).detectAndCompute(gray, None)
     if des is None or len(kps) < CM_MIN_MATCHES * 2:
         return MapResult("copy_move", heat, 0.0, [])
     pairs = set()
-    for ms in cv2.BFMatcher(cv2.NORM_L2).knnMatch(des, des, k=3):
-        ms = [m for m in ms if m.trainIdx != m.queryIdx]          # skip the self-match
-        if len(ms) < 2 or ms[0].distance >= CM_RATIO * ms[1].distance:
-            continue
-        a, b = kps[ms[0].queryIdx].pt, kps[ms[0].trainIdx].pt
+    pts = np.array([k.pt for k in kps], np.float64) / s          # back to page pixels
+    idx, dist = _self_match(des)
+    for i in np.nonzero(dist[:, 0] < CM_RATIO * dist[:, 1])[0]:
+        a, b = tuple(pts[i]), tuple(pts[idx[i, 0]])
         if math.hypot(a[0] - b[0], a[1] - b[1]) < CM_MIN_DIST:
             continue
         if (b[0], b[1]) < (a[0], a[1]):                           # canonical direction so offsets cluster
@@ -453,7 +486,7 @@ def copy_move(img: np.ndarray) -> MapResult:
     if len(pairs) < CM_MIN_MATCHES:
         return MapResult("copy_move", heat, 0.0, [])
     P = np.array(sorted(pairs), np.float32)
-    labels = DBSCAN(eps=CM_EPS, min_samples=4).fit(P[:, 2:] - P[:, :2]).labels_
+    labels = DBSCAN(eps=CM_EPS / s, min_samples=4).fit(P[:, 2:] - P[:, :2]).labels_
     regions: list[Region] = []
     for lab in set(labels) - {-1}:
         if time.perf_counter() - t0 > CM_BUDGET_S:
@@ -462,7 +495,7 @@ def copy_move(img: np.ndarray) -> MapResult:
         c = P[labels == lab]
         if len(c) < CM_MIN_MATCHES:
             continue
-        M, inl = cv2.estimateAffinePartial2D(np.ascontiguousarray(c[:, :2]).reshape(-1, 1, 2), np.ascontiguousarray(c[:, 2:]).reshape(-1, 1, 2), method=cv2.RANSAC, ransacReprojThreshold=4.0)
+        M, inl = cv2.estimateAffinePartial2D(np.ascontiguousarray(c[:, :2]).reshape(-1, 1, 2), np.ascontiguousarray(c[:, 2:]).reshape(-1, 1, 2), method=cv2.RANSAC, ransacReprojThreshold=4.0 / s)
         if M is None:
             continue
         c_in = c[inl.ravel().astype(bool)]
@@ -475,7 +508,7 @@ def copy_move(img: np.ndarray) -> MapResult:
             x1, y1 = np.minimum(pts.max(0) + CM_PAD, [W, H])
             return int(x0), int(y0), int(x1 - x0), int(y1 - y0)
         src, dst = box(c_in[:, :2]), box(c_in[:, 2:])
-        if min(src[2], src[3], dst[2], dst[3]) < CM_MIN_SIDE:
+        if min(src[2], src[3], dst[2], dst[3]) < min_side:
             continue
         if min(src[2] * src[3], dst[2] * dst[3]) < CM_MIN_AREA_FRAC * H * W:
             continue
@@ -545,7 +578,8 @@ def analyse(file_id: int, conn=None, actor: str = "system", save_heatmaps: bool 
         store.clear_findings(conn, file_id, "B")
         for page_no, page_path in enumerate(intake.page_images(f), start=1):
             img = load_bgr(page_path)
-            for res in (ela(img, source_png=source_png), noise_residual(img), jpeg_grid(img, source_jpeg=not source_png), copy_move(img)):
+            for res in (ela(img, source_png=source_png), noise_residual(img), jpeg_grid(img, source_jpeg=not source_png),
+                        copy_move(img, rendered_pdf=f.mime == "application/pdf")):
                 ref = ""
                 if res.incomplete:   # never a silent clean result: say the check did not finish
                     label = {"copy_move": "Copy-move", "grid": "JPEG grid"}.get(res.name, res.name)

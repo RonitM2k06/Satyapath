@@ -350,3 +350,19 @@ def test_budget_stop_is_recorded_as_info_not_evidence(env, monkeypatch):
     inc = [x for x in store.list_findings(conn, f.file_id, "B") if x.type == "check_incomplete"]
     assert len(inc) == 1 and inc[0].score == 0.0 and "incomplete" in inc[0].reason
 
+
+def test_copy_move_repeated_word_on_a_rendered_pdf_is_not_a_clone():
+    page = np.full((1200, 900, 3), 255, np.uint8)
+    for x, y in ((80, 100), (400, 900)):      # the same single word twice, pixel-identical, as PDF rendering gives
+        cv2.putText(page, "SPECIMEN", (x, y), cv2.FONT_HERSHEY_DUPLEX, 1.0, (20, 20, 20), 1, cv2.LINE_AA)
+    assert tamper.copy_move(page, rendered_pdf=True).regions == []
+
+
+def test_copy_move_large_scan_uses_bounded_size_and_maps_boxes_back():
+    rng = np.random.default_rng(0)
+    page = np.full((5000, 3600, 3), 250, np.uint8)
+    patch = cv2.resize(rng.integers(0, 255, (30, 40, 3), np.uint8), (400, 300), interpolation=cv2.INTER_CUBIC)
+    page[500:800, 400:800] = patch
+    page[3500:3800, 2400:2800] = patch
+    r = tamper.copy_move(page).regions
+    assert r and any(abs(b[0] - 2400) < 60 and abs(b[1] - 3500) < 60 for b in (r[0].bbox, r[0].pair))
