@@ -128,6 +128,30 @@ def analyse(conn) -> dict:
     return dict(cases=cases, leads=leads, links=links, groups=sorted((g for g in groups.values() if len(g) > 1), key=lambda g: -len(g)), copies=copies, cleared=list(cleared.values()))
 
 
+_URL = re.compile(r"(?:https?://|www\.)[^\s<>\"']+|\b(?:bit\.ly|tinyurl\.com|t\.me|wa\.me|cutt\.ly|is\.gd)/[^\s<>\"']+", re.I)
+_SHORT = re.compile(r"^(?:https?://)?(?:www\.)?(?:bit\.ly|tinyurl\.com|cutt\.ly|is\.gd|t\.co|rb\.gy)/", re.I)
+
+
+def from_text(conn, message: str) -> dict:
+    """What a pasted message contains: {'found': [(kind, value, [cases that already have it])], 'urls': [(url, warning)], 'phrases'}. Nothing is saved."""
+    lines = [T.Line(t.strip(), [], (0, 0, 0, 0)) for t in message.splitlines() if t.strip()]
+    ents, _ = T.extract_entities(lines)
+    known = defaultdict(list)
+    for case in store.list_cases(conn):
+        for k in identifiers(conn, case.case_id):
+            known[k].append(case.case_id)
+    found = []
+    for e in ents:
+        if e.kind in KINDS and _plain(e.kind, e.value) and (e.kind, e.value) not in [f[:2] for f in found]:
+            found.append((e.kind, e.value, sorted(known.get((e.kind, e.value), []))))
+    urls = []
+    for u in dict.fromkeys(m.group(0).rstrip(".,)") for m in _URL.finditer(message)):
+        why = "Short link: hides the real address" if _SHORT.match(u) else "Not a secure (https) address" if u.lower().startswith("http://") else "Number instead of a site name" if re.match(r"https?://\d+\.\d+", u) else ""
+        urls.append((u, why))
+    low = message.lower()
+    return dict(found=found, urls=urls, phrases=[p for p in T.SCAM_PHRASES if p in low])
+
+
 def describe(x: Link) -> list[str]:
     out = [f"Same {KINDS[l.kind][0].lower() + KINDS[l.kind][1:] if l.kind != 'UPI' else 'UPI ID'}: {l.value}" for l in x.leads]
     if x.files:

@@ -1,4 +1,4 @@
-"""Home: hero, portfolio stats, recent cases, new case."""
+"""Home: portfolio stats, risk scores, what to look at first, recent cases, new case."""
 import sys
 from html import escape
 from pathlib import Path
@@ -13,7 +13,7 @@ import ui
 from core import crosscheck
 from db import store
 
-c, case, officer = ui.page("Home", "Your cases at a glance")
+c, case, officer = ui.page("Home", "Check payment proofs, photos and voice notes before you rely on them")
 
 cases = store.list_cases(c)
 tot = {"files": 0, "analysed": 0, "flagged": 0, "pending": 0}
@@ -23,12 +23,41 @@ for k in cases:
     for key in tot:
         tot[key] += per_case[k.case_id][key]
 
-st.markdown('<div class="sp-hero"><h2>Spot tampered evidence, then decide.</h2>'
-            '<p>Satyapath checks images and PDFs for edited regions, swapped emblems, altered metadata and inconsistent text, then points you to what to look at. '
-            'Every finding is explained in plain language and nothing is final until an officer accepts or rejects it.</p>'
-            '<div class="chips"><span>Runs offline</span><span>Originals never modified</span><span>SHA-256 + chain of custody</span><span>English &amp; Hindi</span></div></div>',
-            unsafe_allow_html=True)
+def _wave() -> str:
+    h = [6, 14, 26, 18, 34, 22, 12, 28, 46, 38, 52, 40, 30, 48, 36, 54, 42, 24, 44, 50, 32, 46, 28, 16, 22, 34, 20, 12, 26, 18, 10, 6]
+    return '<svg viewBox="0 0 256 58" preserveAspectRatio="none">' + "".join(f'<rect x="{k * 8}" y="{29 - v / 2}" width="4" height="{v}" fill="{"#F0686B" if 7 <= k <= 22 else "#6C7B93"}"/>' for k, v in enumerate(h)) + "</svg>"
 
+
+def _rows(cap: str, rows: list, before: str = "") -> str:
+    """A sample result: rows of (text, text, ...), a cell starting with ! is red."""
+    cell = lambda t: f'<span class="bad">{t[1:]}</span>' if t.startswith("!") else f"<span>{t}</span>"  # noqa: E731
+    return f'<div class="sp-out"><div class="cap">{cap}</div>{before}' + "".join('<div class="r">' + "".join(map(cell, r)) + "</div>" for r in rows) + "</div>"
+
+
+SIGNATURE = [("face", "Deepfake check", "Finds swapped faces and AI-made people in photos. Four models, one of them trained by our team.",
+              _rows("Example: photo sent in a chat", [("Face 1", "!98 altered"), ("Face 2", "3 genuine"), ("Whole picture", "4 genuine")]), "11_Deepfake_Check.py", "Check a photo"),
+             ("graphic_eq", "Voice clone check", "Finds AI-made voices in calls and voice notes, and compares them with a real recording of the person.",
+              _rows("Example: voice note, 9 seconds", [("AI-made voice", "!0:02 to 0:06"), ("Same speaker", "81 of 100")], _wave()), "10_Voice_Check.py", "Check a recording"),
+             ("compare_arrows", "Contradiction check", "Compares payment screenshots with the bank statement. It works even when the edit cannot be seen.",
+              _rows("Example: UTR 6352 0441 8273", [("", "Receipt", "Bank"), ("Amount", "!₹50,000", "!₹5,000"), ("Date", "18 Dec", "18 Dec")]), "7_Records.py", "Compare records"),
+             ("person_search", "Scammer leads", "Links cases that share a phone number, UPI ID, bank account or message, and lists what to request.",
+              _rows("Example: shared between cases", [("90000 00011", "!2 cases"), ("A/c …0017", "!2 cases"), ("Same text", "2 cases")]), "9_Scammer_Leads.py", "See links")]
+MORE = [("smart_toy", "Edited areas", "Marks where a payment screenshot was changed.", "8_AI_Checks.py"), ("timeline", "Timeline", "Payments, chats and calls in order.", "6_Timeline.py"),
+        ("forum", "Evidence assistant", "Explains why a file is flagged.", "3_Review.py"), ("description", "Report", "One PDF with decisions and custody log.", "4_Report.py")]
+C.section("Signature features", "opens for the active case")
+for start in (0, 2):
+    for i, (col, (icon, name, text, sample, page, action)) in enumerate(zip(st.columns(2), SIGNATURE[start:start + 2]), start):
+        with col.container(key=f"feat{i}"):
+            st.markdown(f'<div class="sp-big"><div><div class="sp-ic">{C.ms(icon)}</div><b class="nm">{name}</b><p>{text}</p></div>{sample}</div>', unsafe_allow_html=True)
+            if st.button(action, key=f"go{i}", type="primary"):
+                ui.go(page)
+for i, (col, (icon, name, text, page)) in enumerate(zip(st.columns(4), MORE)):
+    with col.container(key=f"feat_s{i}"):
+        st.markdown(f'<div class="sp-small"><div class="sp-ic s">{C.ms(icon)}</div><b>{name}</b><span>{text}</span></div>', unsafe_allow_html=True)
+        if st.button("Open", key=f"more{i}"):
+            ui.go(page)
+
+C.section("Your cases")
 C.stat_strip([C.stat_tile("Cases", len(cases), "folder", "navy"), C.stat_tile("Files analysed", tot["analysed"], "task_alt", "ok", f"of {C.fmt_int(tot['files'])} ingested"),
               C.stat_tile("Flagged for review", tot["flagged"], "flag", "warn", f"score ≥ {ui.flagged_threshold():.0f}, or contradicted"),
               C.stat_tile("Pending your review", tot["pending"], "pending_actions", "accent", "flagged, findings not yet decided")])

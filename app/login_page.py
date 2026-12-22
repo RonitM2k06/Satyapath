@@ -29,7 +29,7 @@ with left:
         f'<div class="sp-hero" style="min-height:430px;display:flex;flex-direction:column;justify-content:space-between">'
         f'<div style="display:flex;align-items:center;gap:12px;position:relative;z-index:1"><div class="sp-brand" style="padding:0">{C.SHIELD_SVG}'
         f'<div><div class="name">SATYAPATH</div><div class="tag" style="color:#B7C6DC">Digital evidence triage</div></div></div></div>'
-        f'<div style="position:relative;z-index:1"><h2 style="font-size:32px;line-height:1.15">Find what was altered.<br>Decide with evidence.</h2>'
+        f'<div style="position:relative;z-index:1"><h2 style="font-size:32px;line-height:1.15">Digital evidence triage</h2>'
         f'<p>Satyapath checks photos, screenshots and PDFs for edited regions, swapped emblems, rewritten metadata and inconsistent text, and explains every finding in plain language.</p></div>'
         f'<div class="chips"><span>Runs offline</span><span>AI-assisted — officer decides</span><span>Chain of custody</span></div></div>', unsafe_allow_html=True)
 with right:

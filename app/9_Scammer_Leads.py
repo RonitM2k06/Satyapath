@@ -104,6 +104,18 @@ if r["leads"]:
     w.writerows([leads.KINDS[l.kind], "'" + l.value, "; ".join(name(i) for i in l.cases), leads.ASK[l.kind][0], leads.ASK[l.kind][1], "Lead, not verified"] for l in r["leads"])
     st.download_button("Download the request list", buf.getvalue().encode("utf-8-sig"), "scammer_leads.csv", "text/csv", icon=":material/download:")
 
+C.section("Check a suspicious message", "nothing you paste is saved")
+with C.card():
+    msg = st.text_area("Paste an SMS, WhatsApp message or email", key="lead_msg", height=110, placeholder="Your KYC has expired. Pay Rs 500 to verify@okbank or call 90000 00000…")
+    if st.button("Find leads", key="lead_go", type="primary", icon=":material/travel_explore:") and msg.strip():
+        t = leads.from_text(c, msg)
+        if not (t["found"] or t["urls"] or t["phrases"]):
+            st.info("No phone number, UPI ID, account, link or typical scam wording was found.", icon=":material/info:")
+        rows = [(leads.KINDS[k], v, "bad" if cs else "none", ("Already in " + ", ".join(f"case #{i}" for i in cs)) if cs else "New: not in any case here") for k, v, cs in t["found"]]
+        rows += [("Link, do not open", u, "warn" if w else "none", w or "Check who owns the site") for u, w in t["urls"]]
+        rows += [("Typical scam wording", f"“{p}”", "warn", "Often used in fraud messages") for p in t["phrases"]]
+        st.markdown('<table class="sp-act">' + "".join(f'<tr><td><div class="sp-fsub">{escape(k)}</div><b style="word-break:break-all">{escape(v)}</b></td><td style="text-align:right"><span class="sp-badge {tone}"><i></i>{escape(n)}</span></td></tr>' for k, v, tone, n in rows) + "</table>", unsafe_allow_html=True)
+
 if r["cleared"]:
     with st.expander(f"Marked as not a suspect's ({len(r['cleared'])})"):
         for n, k in enumerate(r["cleared"]):

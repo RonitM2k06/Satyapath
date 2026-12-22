@@ -17,9 +17,9 @@ STEPS = {
     "warn": ["Ask for the original file. WhatsApp and screenshots remove detail.", "Compare the face with another genuine photo of the person.", "Send it to the forensic lab if the case depends on it."],
     "ok": ["If the picture came through WhatsApp, ask for the original file and check that.", "A genuine photo can still be stolen. Search for it online.", "Check that the account and phone number fit the person."],
 }
-EXTRA = """.g{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:30px;margin-top:24px}.im{position:relative;display:inline-block;line-height:0;border-radius:12px;overflow:hidden}
-.im img{max-width:100%;max-height:440px}.fb{position:absolute;border:3px solid;border-radius:8px}.fb b{position:absolute;left:-3px;top:-3px;font-size:13px;line-height:1;color:#08152A;padding:5px 8px;border-radius:8px 0 8px 0}
-.f{display:flex;gap:16px;align-items:center;padding:14px 0;border-bottom:1px solid rgba(255,255,255,.12)}.f:first-child{padding-top:0}.f img{width:76px;height:76px;border-radius:12px;flex:none}.f>div{flex:1;min-width:0}
+EXTRA = """.g{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:30px;margin-top:24px}.im{position:relative;display:inline-block;line-height:0;border-radius:2px;overflow:hidden}
+.im img{max-width:100%;max-height:440px}.fb{position:absolute;border:2px solid}.fb b{position:absolute;left:-2px;top:-2px;font-size:13px;line-height:1;color:#08152A;padding:4px 7px}
+.f{display:flex;gap:16px;align-items:center;padding:14px 0;border-bottom:1px solid rgba(255,255,255,.12)}.f:first-child{padding-top:0}.f img{width:76px;height:76px;border-radius:2px;flex:none}.f>div{flex:1;min-width:0}
 .n{color:#B9C6D8;font-size:13.5px;line-height:1.45;padding-top:14px}@media(max-width:640px){.g{grid-template-columns:1fr}}"""
 
 

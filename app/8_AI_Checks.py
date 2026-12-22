@@ -16,6 +16,9 @@ from db import store
 
 c, case, officer = ui.page("AI checks", "Signs of AI tools and edited areas in pictures")
 ui.require_case(case)
+added = ui.add_file(c, case, officer, "ai_up", "Add a file to check (JPG, PNG or PDF)", ["jpg", "jpeg", "png", "pdf"])
+if added:
+    st.session_state["ai_file"] = added
 files = store.list_files(c, case.case_id)
 can_run = auth.can("upload")
 

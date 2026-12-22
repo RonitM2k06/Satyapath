@@ -39,7 +39,7 @@ if not up:
            ("fact_check", "Gives one answer", "AI-made and the same voice together point to a clone.")]
     for col, (icon, t, d) in zip(st.columns(3), how):
         with col, C.card():
-            st.markdown(f'<div style="width:46px;height:46px;border-radius:12px;background:var(--accent-50);color:var(--accent-600);display:grid;place-items:center">{C.ms(icon)}</div>'
+            st.markdown(f'<div class="sp-ic s">{C.ms(icon)}</div>'
                         f'<div style="font-weight:700;font-size:16px;margin-top:12px">{t}</div><div class="sp-caption" style="font-size:13px;margin:4px 0 12px">{d}</div>', unsafe_allow_html=True)
     st.stop()
 

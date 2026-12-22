@@ -1,12 +1,12 @@
 [theme]
 base = "dark"
-primaryColor = "#3D8BFF"
-backgroundColor = "#060D1F"
-secondaryBackgroundColor = "#0B1733"
-textColor = "#E6EFFF"
-font = "sans serif"
-borderColor = "#1E3A73"
-baseRadius = "0.75rem"
+primaryColor = "#3B7CFF"
+backgroundColor = "#080F1F"
+secondaryBackgroundColor = "#101C36"
+textColor = "#DDE3EA"
+font = "'IBM Plex Sans', 'Segoe UI', sans-serif"
+borderColor = "#2A416D"
+baseRadius = "0.375rem"
 
 [server]
 headless = true

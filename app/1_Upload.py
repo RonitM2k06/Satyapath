@@ -41,8 +41,8 @@ with C.card():
     if not auth.can("upload"):
         ui.read_only_notice()
     else:
-        st.caption(f"Actions are recorded in the chain of custody as {officer}.")
-    go = st.button("Ingest and analyse", type="primary", icon=":material/play_arrow:", disabled=not auth.can("upload") or not (ups or folder.strip()))
+        st.caption(f"Choose the files, then press the button below. Everything is recorded in the chain of custody as {officer}.")
+    go = st.button("Analyse these files", type="primary", icon=":material/play_arrow:", disabled=not auth.can("upload") or not (ups or folder.strip()))
 
 if go:
     skipped: list = []

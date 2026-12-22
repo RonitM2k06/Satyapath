@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import hashlib
 import sqlite3
 from pathlib import Path
 from typing import Optional
@@ -76,8 +77,30 @@ def log_custody(conn, file_id: int, action: str, actor: str, details: str = "") 
         "INSERT INTO custody_log (file_id, action, actor, details) VALUES (?,?,?,?)",
         (file_id, action, actor, details),
     )
+    # inside the same transaction, so that two writers cannot seal on top of the same entry
+    row = conn.execute("SELECT * FROM custody_log WHERE log_id = ?", (cur.lastrowid,)).fetchone()
+    prev = conn.execute("SELECT s.hash FROM custody_log c JOIN custody_seals s USING (log_id) WHERE c.file_id = ? AND c.log_id < ? ORDER BY c.log_id DESC LIMIT 1", (file_id, cur.lastrowid)).fetchone()
+    conn.execute("INSERT OR REPLACE INTO custody_seals (log_id, hash) VALUES (?,?)", (cur.lastrowid, _seal(prev["hash"] if prev else "", row)))
     conn.commit()
     return cur.lastrowid
+
+
+def _seal(prev: str, row) -> str:
+    return hashlib.sha256(json.dumps([prev, *(row[k] for k in ("log_id", "file_id", "action", "actor", "timestamp", "details"))], ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+def verify_custody(conn, file_id: int) -> dict:
+    """{ok, sealed, older, broken_at}. Entries written before sealing existed are counted as `older`. Someone who can rewrite the whole
+    database could also rewrite the seals, and a removed last entry leaves no gap: this finds edits, not every possible attack."""
+    prev, sealed, older = "", 0, 0
+    for row in conn.execute("SELECT c.*, s.hash AS seal FROM custody_log c LEFT JOIN custody_seals s USING (log_id) WHERE c.file_id = ? ORDER BY c.log_id", (file_id,)):
+        if row["seal"] is None and not sealed:
+            older += 1
+            continue
+        if row["seal"] != _seal(prev, row):
+            return dict(ok=False, sealed=sealed, older=older, broken_at=row["log_id"])
+        prev, sealed = row["seal"], sealed + 1
+    return dict(ok=True, sealed=sealed, older=older, broken_at=None)
 
 
 def get_custody_log(conn, file_id: int) -> list[dict]:

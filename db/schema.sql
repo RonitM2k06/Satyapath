@@ -27,6 +27,12 @@ CREATE TABLE IF NOT EXISTS custody_log (
     details   TEXT
 );
 
+-- Seals of the custody log: each entry's hash includes the hash of the entry before it, so a later edit breaks the chain.
+CREATE TABLE IF NOT EXISTS custody_seals (
+    log_id INTEGER PRIMARY KEY,
+    hash   TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS findings (
     finding_id   INTEGER PRIMARY KEY AUTOINCREMENT,
     file_id      INTEGER NOT NULL REFERENCES files(file_id) ON DELETE CASCADE,

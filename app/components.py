@@ -11,6 +11,7 @@ from typing import Iterable, Optional
 import cv2
 import streamlit as st
 
+import icons
 import theme
 
 DISCLAIMER = "AI-assisted — officer decides"
@@ -70,7 +71,9 @@ def _tone(verdict: str) -> str:
 
 
 def ms(name: str) -> str:
-    """Inline Material icon (for HTML)."""
+    """Inline icon (for HTML): the two-tone set in icons.py, or a Material symbol for a name it does not have."""
+    if name in icons.PATHS:
+        return icons.svg(name)
     return f'<span class="ms">{name}</span>'
 
 
@@ -90,6 +93,11 @@ def status_bar(verdict: str, score: float, name: str) -> str:
     icon = {"ok": "check_circle", "warn": "warning", "bad": "warning"}.get(tone, "help")
     return (f'<div class="sp-status-bar"><div class="big {tone}">{ms(icon)}{escape(verdict)}</div><div><small>Image score</small><div class="n">{score:.0f} / 100</div></div>'
             f'<div style="color:var(--ok);font-weight:600">{ms("check")} Analysis completed</div><div class="sp-caption">A risk indicator, not proof.</div><div class="file">{escape(name)}</div></div>')
+
+
+def info_table(rows: Iterable[tuple[str, str]]) -> str:
+    """Two-column facts; a row called 'SHA-256' is set in monospace."""
+    return '<table class="sp-info">' + "".join(f'<tr><td>{escape(k)}</td><td{" class=hash" if k == "SHA-256" else ""}>{escape(v)}</td></tr>' for k, v in rows) + "</table>"
 
 
 def risk_bars(items: Iterable[tuple[str, float, str]]) -> str:
@@ -158,8 +166,8 @@ def page_header(title: str, subtitle: str = "", case: str = "", icon: str = "") 
     st.markdown(
         f'<div class="sp-topbar"><div class="sp-crumb"><span class="logo">{logo("#3D8BFF", "#fff")}</span>'
         f'<b>Satyapath</b>{case_html}<span class="sep">/</span><b>{escape(title)}</b></div>'
-        f'<span class="sp-pill">{ms("verified_user")} {DISCLAIMER}</span></div>'
-        f'<h1 class="sp-title">{escape(title)}</h1>' + (f'<div class="sp-sub">{escape(subtitle)}</div>' if subtitle else ""),
+        f'<span class="sp-event">Surakshit Bharat Innovation Challenge 2026 · Quoders · {ms("lock")} Offline</span></div>'
+        f'<h1 class="sp-title">{escape(title)}</h1><div class="sp-subrow"><div class="sp-sub">{escape(subtitle)}</div><span class="sp-pill">{ms("verified_user")} {DISCLAIMER}</span></div>',
         unsafe_allow_html=True)
 
 

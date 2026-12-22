@@ -11,7 +11,7 @@ import streamlit as st
 import auth
 import components as C
 import ui
-from core import crosscheck, intake, render
+from core import assistant, crosscheck, intake, render
 from core.models import Review
 from db import store
 
@@ -48,11 +48,12 @@ left, right = st.columns([3, 2.3], gap="large")
 # ---------------------------------------------------------------- left: viewer
 with left:
     with st.container(key="viewer"):
+        C.section("Visual evidence comparison")
         with C.card():
             pages = max(f.pages, 1)
             if st.session_state.get("page", 1) > pages:
                 st.session_state["page"] = 1
-            k1, k2, k4 = st.columns([1.1, 3.4, 1.9], vertical_alignment="bottom")
+            k1, k2, k4 = st.columns([.8, 3.6, 1.7], vertical_alignment="bottom")
             page = k1.number_input("Page", 1, pages, key="page", disabled=pages == 1)
             mode = k2.segmented_control("View", ["Original", "Heatmap", "Side by side"], default="Side by side", key="view_mode") or "Original"
             boxes = k4.toggle("Show boxes", value=True)
@@ -80,6 +81,7 @@ with left:
 # ---------------------------------------------------------------- right: verdict, findings, integrity
 with right:
     if clash.get(fid):
+        C.section("Contradictions", "decide on each one")
         with C.card():
             live = crosscheck.standing(clash[fid])
             st.markdown(C.verdict_badge(crosscheck.CONTRADICTED) if live else '<span class="sp-badge none"><i></i>Contradiction explained</span>', unsafe_allow_html=True)
@@ -89,10 +91,10 @@ with right:
                             + (f'<div style="margin-top:6px">{C.status_dot(("Confirmed" if x["decision"] == "accept" else "Explained") + " by " + x["officer"], "var(--bad)" if x["decision"] == "accept" else "var(--ink-500)")}</div>' if x["decision"] else "") + "</div>",
                             unsafe_allow_html=True)
                 y, n = st.columns(2)
-                if auth.can("decide") and x["decision"] != "accept" and y.button("Confirm", key=f"cx_y{fid}_{k}", icon=":material/check:", width="stretch"):
+                if auth.can("decide") and x["decision"] != "accept" and y.button("Confirm", key=f"cx_y{fid}_{k}", width="stretch"):
                     crosscheck.decide(c, case.case_id, fid, x["title"], "accept", officer)
                     st.rerun()
-                if auth.can("decide") and x["decision"] != "reject" and n.button("There is an explanation", key=f"cx_n{fid}_{k}", icon=":material/close:", width="stretch", help="For example a part payment, or the statement of another account."):
+                if auth.can("decide") and x["decision"] != "reject" and n.button("There is an explanation", key=f"cx_n{fid}_{k}", width="stretch", help="For example a part payment, or the statement of another account."):
                     crosscheck.decide(c, case.case_id, fid, x["title"], "reject", officer)
                     st.rerun()
     if r:
@@ -110,6 +112,7 @@ with right:
             od, odc = "You rejected every finding (false alarms)", "var(--ink-500)"
         else:
             od, odc = f"In progress: {acc} accepted, {rej} rejected, {cor} corrected, {pend} pending", "var(--warn)"
+        C.section("Image checks")
         with C.card():
             st.markdown(f'<div class="sp-caption" style="text-transform:uppercase;letter-spacing:.08em;font-weight:650">{"Image checks only" if crosscheck.standing(clash.get(fid)) else "AI verdict"} · {C.DISCLAIMER}</div>'
                         f'<div class="sp-gauge" style="margin-top:8px">{C.gauge(r.score, r.verdict)}<div class="meta">'
@@ -118,6 +121,18 @@ with right:
                         + " · ".join(f"{m} {s:.2f}" for m, s in sorted(r.module_scores.items())) + '</span></div></div></div>'
                         f'<div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--line)"><span class="sp-caption" style="text-transform:uppercase;letter-spacing:.08em;font-weight:650">Officer decision</span><br>'
                         f'{C.status_dot(od, odc)}</div>', unsafe_allow_html=True)
+
+    C.section("Extracted information")
+    with C.card():
+        seen: dict[str, list[str]] = {}
+        for e in store.list_entities(c, fid):
+            v = f"₹{float(e['value']):,.0f}" if e["kind"] == "amount" and e["value"].replace(".", "", 1).isdigit() else e["value"]
+            if v not in seen.setdefault(e["kind"], []):
+                seen[e["kind"]].append(v)
+        label = {"upi": "UPI ID", "txn": "UTR / reference", "amount": "Amount", "date": "Date", "phone": "Phone", "account": "Account"}
+        st.markdown(C.info_table([("Document type", f"{f.mime} · {f.pages} page{'s' if f.pages != 1 else ''}"), ("Received", C.fmt_dt(f.ingested_at))]
+                                 + [(label.get(k.lower(), k.replace("_", " ").capitalize()), ", ".join(v[:4])) for k, v in seen.items()]
+                                 + [("SHA-256", f.sha256)]), unsafe_allow_html=True)
 
     C.section("Findings", f"{len(actionable)} to review" if actionable else "")
     if not findings:
@@ -170,6 +185,22 @@ with right:
                 for x in notes:
                     st.markdown(C.finding_row(x), unsafe_allow_html=True)
 
+    C.section("Evidence assistant", "answers from this file's results only")
+    with C.card():
+        key = f"ask_{fid}"
+        cols = st.columns(2)
+        for i, t in enumerate(assistant.QUESTIONS):
+            if cols[i % 2].button(t, key=f"q{fid}_{i}", width="stretch"):
+                st.session_state[key] = t
+        with st.form(f"askf{fid}", border=False, clear_on_submit=True):
+            a, b = st.columns([4, 1.2], vertical_alignment="bottom")
+            own = a.text_input("Your question", placeholder="Does it match the bank record?", key=f"askt{fid}")
+            if b.form_submit_button("Ask", width="stretch") and own.strip():
+                st.session_state[key] = own.strip()
+        if st.session_state.get(key):
+            st.markdown(f'<div class="sp-q">{escape(st.session_state[key])}</div><div class="sp-a">{escape(assistant.answer(c, fid, st.session_state[key]))}</div>', unsafe_allow_html=True)
+        st.markdown('<div class="sp-caption">Rule-based: it repeats what the checks found and never guesses.</div>', unsafe_allow_html=True)
+
     C.section("Evidence integrity")
     with C.card():
         st.markdown(C.hash_pill(f.sha256, short=False), unsafe_allow_html=True)
@@ -182,4 +213,13 @@ with right:
 
 C.section("Chain of custody", "every ingest, analysis, review and export")
 with C.card():
+    if st.button("Verify custody log", key=f"seal{fid}", icon=":material/link:", help="Every entry is sealed with the one before it, so editing an old entry breaks the chain."):
+        v = store.verify_custody(c, fid)
+        old = f" {v['older']} older entries were written before sealing was added." if v["older"] else ""
+        if not v["ok"]:
+            st.error(f"The log was changed: entry {v['broken_at']} does not fit the chain.", icon=":material/gpp_bad:")
+        elif v["sealed"]:
+            st.success(f"Log intact: {v['sealed']} linked entries, none edited.{old}", icon=":material/verified:")
+        else:
+            st.info("No sealed entries yet. New actions on this file are sealed." + old, icon=":material/info:")
     st.markdown(C.custody_timeline(store.get_custody_log(c, fid)), unsafe_allow_html=True)

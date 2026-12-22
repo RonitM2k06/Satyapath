@@ -130,7 +130,7 @@ def test_read_only_auditor_cannot_decide_or_export(env, monkeypatch):
     at = run("4_Report.py", env, monkeypatch, user=viewer)
     assert all(b.disabled for b in at.button if b.label.startswith("Build"))
     at = run("1_Upload.py", env, monkeypatch, user=viewer)
-    assert next(b for b in at.button if b.label == "Ingest and analyse").disabled
+    assert next(b for b in at.button if b.label == "Analyse these files").disabled
 
 
 def test_timeline_page(env, monkeypatch):
@@ -225,3 +225,21 @@ def test_contradiction_reaches_every_page_and_can_be_decided(env, monkeypatch):
 def test_deepfake_page_opens(env, monkeypatch):
     at = run("11_Deepfake_Check.py", env, monkeypatch)
     assert not at.exception, at.exception
+
+
+def test_a_photo_can_be_added_on_the_checking_pages(env, monkeypatch, tmp_path):
+    from PIL import Image
+    import io
+    b = io.BytesIO()
+    Image.new("RGB", (300, 200), (90, 120, 160)).save(b, "JPEG")
+    for page in ("11_Deepfake_Check.py", "8_AI_Checks.py"):
+        at = run(page, env, monkeypatch)
+        if not at.get("file_uploader"):          # the deepfake models are not installed here
+            continue
+        n = len(store.list_files(store.connect(env["db"]), env["case"]))
+        at.get("file_uploader")[0].set_value(("holiday.jpg", b.getvalue(), "image/jpeg")).run(timeout=90)
+        assert not at.exception, at.exception
+        after = store.list_files(store.connect(env["db"]), env["case"])
+        assert any(f.original_name == "holiday.jpg" for f in after) and len(after) <= n + 1
+        at.run(timeout=60)                                                                  # a rerun must not add it again
+        assert len(store.list_files(store.connect(env["db"]), env["case"])) == len(after)
