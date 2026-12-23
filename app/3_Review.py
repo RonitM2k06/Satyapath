@@ -18,6 +18,11 @@ from db import store
 c, case, officer = ui.page("Review", "Check each finding against the evidence, then record your decision")
 ui.require_case(case)
 
+by_case, by_file = st.columns([1.2, 2], gap="medium")
+cases = {k.case_id: k for k in store.list_cases(c)}
+st.session_state["review_case"] = case.case_id        # always show the active case; a choice made here becomes the active case everywhere
+by_case.selectbox("Case number", list(cases), format_func=lambda i: f"#{i} · {cases[i].title}", key="review_case", on_change=ui.choose_case, args=("review_case",), help="Type a case number or a word of the title")
+
 files = store.list_files(c, case.case_id)
 if not files:
     C.empty_state("search_off", "Nothing to review", "Upload evidence to this case first.")
@@ -28,7 +33,7 @@ order = sorted(files, key=lambda f: (not crosscheck.standing(clash.get(f.file_id
 ids = [f.file_id for f in order]
 names = {f.file_id: (f"{f.original_name}  ·  {res[f.file_id].score:.0f}  {crosscheck.verdict(res[f.file_id].verdict, clash.get(f.file_id))}" if res[f.file_id] else f.original_name) for f in files}
 cur = st.session_state.get("file_id")
-fid = st.selectbox("File", ids, index=ids.index(cur) if cur in ids else 0, format_func=names.get, label_visibility="collapsed")
+fid = by_file.selectbox(f"File ({len(ids)} in this case)", ids, index=ids.index(cur) if cur in ids else 0, format_func=names.get)
 if fid != cur:
     st.session_state.pop("finding_id", None)
 st.session_state["file_id"] = fid

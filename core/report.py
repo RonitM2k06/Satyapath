@@ -206,6 +206,10 @@ def case_report_pdf(conn, case_id: int, officer: str) -> bytes:
         rows.append([P(f.original_name, SMALL), P(f"{r.score:.0f}" if r else "-", SMALL), P(result_text(r, clash.get(f.file_id)) if r else "not analysed", SMALL),
                      P(r.confidence if r else "", SMALL), P(f.sha256[:16], SMALL), P(decision_text(fnds, latest, clash.get(f.file_id)), SMALL)])
     story.append(_table(rows, [42 * mm, 11 * mm, 34 * mm, 14 * mm, 32 * mm, W - 133 * mm]))
+    if gone := store.list_removed(conn, case_id):
+        story.append(Paragraph("Files removed from this case", H2))
+        story.append(_table([["File", "Removed by", "When (UTC)", "Reason", "SHA-256 (first 16)"]] + [[P(g["original_name"], SMALL), P(g["removed_by"], SMALL), P(g["removed_at"][:16].replace("T", " "), SMALL),
+                             P(g["reason"], SMALL), P(g["sha256"][:16], SMALL)] for g in gone], [45 * mm, 30 * mm, 28 * mm, W - 135 * mm, 32 * mm]))
     links = [l for l in store.entity_links(conn, case_id) if l["kind"] in ("UPI", "phone", "account", "txn")]
     if links:
         names = {f.file_id: f.original_name for f in files}

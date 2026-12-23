@@ -7,6 +7,7 @@ sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve
 
 import streamlit as st
 
+import auth
 import components as C
 import ui
 from core import crosscheck, intake
@@ -15,6 +16,15 @@ from db import store
 c, case, officer = ui.page("Triage", "Contradicted files first, then by tampering score")
 ui.require_case(case)
 
+
+def show_removed():
+    if removed := store.list_removed(c, case.case_id):
+        with st.expander(f"Removed files ({len(removed)})", icon=":material/delete:"):
+            st.dataframe([{"File": r["original_name"], "Removed by": r["removed_by"], "When": C.fmt_dt(r["removed_at"]), "Reason": r["reason"], "SHA-256": r["sha256"]} for r in removed], hide_index=True, width="stretch")
+
+
+if gone := st.session_state.pop("removed_note", None):
+    st.success(f"{gone} was removed from the case.", icon=":material/check_circle:")
 rows, clash = [], crosscheck.conflicts(c, case.case_id)
 for f in store.list_files(c, case.case_id):
     r = store.get_result(c, f.file_id)
@@ -25,6 +35,7 @@ for f in store.list_files(c, case.case_id):
                      thumb=imgs[0] if imgs else intake.file_path(f)))
 if not rows:
     C.empty_state("view_list", "No files to triage", "Upload evidence to this case first.")
+    show_removed()
     st.stop()
 rows.sort(key=lambda x: (not x["against"], -x["score"]))
 
@@ -49,10 +60,34 @@ if only_open:
     view = [x for x in view if x["n_act"] > x["n_done"] or any(a["decision"] is None for a in x["against"])]
 
 C.section("Files", f"{len(view)} of {len(rows)}")
-W = [0.8, 2.9, 3.4, 2.0, 1.6, 1.7, 1.4]
+W = [0.8, 2.8, 3.1, 1.8, 1.9, 1.7, 1.2, 0.7]
+REASONS = ["Uploaded by mistake", "Duplicate file", "Belongs to another case", "Contains personal data that is not needed", "Other"]
+
+
+@st.dialog("Remove this file from the case?")
+def confirm_remove(f):
+    st.markdown(f"**{escape(f.original_name)}** and its findings, decisions and results will be removed. This cannot be undone.")
+    why = st.selectbox("Reason", REASONS, key=f"why{f.file_id}")
+    note = st.text_input("Details" + ("" if why == "Other" else " (optional)"), key=f"whyn{f.file_id}")
+    st.markdown('<div class="sp-caption">The file name, SHA-256, custody log, your name and the reason are kept. Your own original file is not touched.</div>', unsafe_allow_html=True)
+    a, b = st.columns(2)
+    if a.button("Cancel", key=f"cx{f.file_id}", width="stretch"):
+        st.rerun()
+    if b.button("Remove file", key=f"rm{f.file_id}", type="primary", icon=":material/delete:", width="stretch", disabled=why == "Other" and not note.strip()):
+        try:
+            intake.remove(f.file_id, officer, note.strip() if why == "Other" else why + (f": {note.strip()}" if note.strip() else ""), ui.conn())      # a new connection: the pop-up runs in another thread than the page
+        except Exception as e:  # noqa: BLE001
+            st.error(f"The file could not be removed ({type(e).__name__}).", icon=":material/error:")
+        else:
+            if st.session_state.get("file_id") == f.file_id:
+                st.session_state.pop("file_id")
+            st.session_state["removed_note"] = f.original_name
+            st.rerun()
+
+
 with C.card():
     hd = st.columns(W)
-    for col, t in zip(hd, ["", "File", "Verdict", "Score", "Modules", "Review", ""]):
+    for col, t in zip(hd, ["", "File", "Verdict", "Score", "Modules", "Review", "", ""]):
         col.markdown(f'<div class="sp-th">{t}</div>', unsafe_allow_html=True)
     if not view:
         C.empty_state("filter_alt_off", "No files match these filters", "Clear the search or select more verdicts.")
@@ -86,5 +121,8 @@ with C.card():
                 st.session_state["file_id"] = f.file_id
                 st.session_state.pop("finding_id", None)
                 ui.go("3_Review.py")
+            if auth.can("upload") and cols[7].button("", key=f"del{f.file_id}", icon=":material/delete:", help="Remove from the case", width="stretch"):
+                confirm_remove(f)
 st.markdown('<div class="sp-caption" style="margin-top:8px">Modules: A template · B tamper · C metadata · D text. Green = clean, amber = flagged, red = strong. '
             f'Verdicts are a triage aid: {C.DISCLAIMER}.</div>', unsafe_allow_html=True)
+show_removed()

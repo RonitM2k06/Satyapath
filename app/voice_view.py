@@ -18,6 +18,7 @@ VERDICTS = {      # AI check alone, when there is no recording to compare with
     "noisy": ("warn", "Too noisy to be sure", "No sign of an AI voice was found, but background noise can hide one."),
     "none": ("ok", "No sign of an AI voice", "This does not prove that the voice is genuine."),
 }
+MIMIC_STEPS = ["Request the call and location records of the calling number.", "Take a voice sample of the suspected caller, as the law allows, saying the same words as in the recording.", "Get the original recording and the phone that made it. A lab may refuse a copy.", "Send all of them to the forensic lab with this report."]
 STEPS = {
     "bad": ["Get the original file from the phone it was received on, not a forwarded copy.", "Send the recording to the forensic lab with this report.",
             "Request call records for that time: was there a call from this number?", "Call the person back on a number you already know."],
@@ -85,16 +86,18 @@ c.onclick=e=>{a.currentTime=e.offsetX/c.clientWidth*d.s;draw()};A.push(a);new Re
 ICONS = {"bad": '<path d="M12 3 2 20h20L12 3Zm0 6v5m0 3v.5"/>', "warn": '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7m0 3v.3"/>', "ok": '<path d="m5 12.5 4.5 4.5L19 7.5"/>'}
 
 
-def panel(tone, title, why, tracks: list[tuple[str, str, dict]], ai_score, similarity=None) -> tuple[str, int]:
+def panel(tone, title, why, tracks: list[tuple[str, str, dict]], ai_score, similarity=None, caller=None, close=speaker.CLOSE) -> tuple[str, int]:
     """(HTML, height). tracks: [(heading, file name, track())]"""
     rows = "".join(f'<div class="t"><div class="th"><span><b>{escape(h)}</b> &nbsp;{escape(n)}</span><span>{t["s"]:.1f} s</span></div><div class="w"><button id="b{k}" aria-label="Play {escape(h)}"></button><div style="flex:1;min-width:0">'
                    f'<canvas id="c{k}"></canvas></div></div></div>' for k, (h, n, t) in enumerate(tracks))
     meters = meter("Signs of AI", ai_score, f"{ai_score * 100:.0f} / 100", [(voice.SURE, "#4CC2B4"), (.5, "#F2B84B"), (1, "#FF6B6B")], "Sounds human", "Sounds AI-made")
     if similarity is not None:
-        meters += meter("Same person?", max(similarity, 0), f"{max(similarity, 0) * 100:.0f} / 100", [(speaker.DIFFERENT, "#6C7F99"), (speaker.SAME, "#F2B84B"), (1, "#8AB4FF")], "Different person", "Same voice")
+        meters += meter("Like the real person?" if caller is not None else "Same person?", max(similarity, 0), f"{max(similarity, 0) * 100:.0f} / 100", [(speaker.DIFFERENT, "#6C7F99"), (close, "#F2B84B"), (1, "#8AB4FF")], "Different person", "Same voice")
+    if caller is not None:
+        meters += meter("Like the suspected caller?", max(caller, 0), f"{max(caller, 0) * 100:.0f} / 100", [(speaker.DIFFERENT, "#6C7F99"), (speaker.SAME, "#F2B84B"), (1, "#8AB4FF")], "Different person", "Same voice")
     data = json.dumps([t for *_, t in tracks]).replace("</", "<\\/")
     html = (f'<!DOCTYPE html><html><head><meta charset="utf-8"><style>{CSS}</style></head><body><div class="p {tone}"><div class="v"><div class="ic"><svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" '
             f'stroke-linecap="round" stroke-linejoin="round">{ICONS[tone]}</svg></div><div><h1>{escape(title)}</h1><p>{escape(why)}</p></div></div>{rows}'
             f'<div class="l"><span><i style="background:#FF6B6B"></i>Sounds AI-made</span><span><i style="background:#F2B84B"></i>Unclear</span><span><i style="background:#4CC2B4"></i>Sounds human</span></div>'
             f'<div class="ms">{meters}</div></div><script>const A=[],D={data};{JS.replace("__GREY__", str(voice.SURE))}</script></body></html>')
-    return html, 252 + 134 * len(tracks)
+    return html, 252 + 134 * len(tracks) + (90 if caller is not None else 0)

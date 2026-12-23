@@ -24,7 +24,7 @@ def _wave(t: dict) -> Drawing:
     return d
 
 
-def voice_report_pdf(case_title: str, officer: str, language: str, title: str, why: str, files: list[dict], ai: dict, similarity=None) -> bytes:
+def voice_report_pdf(case_title: str, officer: str, language: str, title: str, why: str, files: list[dict], ai: dict, similarity=None, caller=None, close=speaker.CLOSE) -> bytes:
     """files: [{'role', 'name', 'sha', 'track'}]"""
     P, S = R.P, R.SMALL
     story = [Paragraph("Voice check", R.H1), P(R.DISCLAIMER), P(f"Case: {case_title} | Prepared by: {officer or '-'} | {datetime.now():%d %b %Y, %H:%M}"), Spacer(1, 8),
@@ -34,7 +34,9 @@ def voice_report_pdf(case_title: str, officer: str, language: str, title: str, w
     story += [P("Red: sounds AI-made. Amber: unclear. Green: sounds human.", S), Paragraph("Measurements", R.H2)]
     rows = [["Check", "Value", "How to read it"], [P("Signs of AI", S), P(f"{ai['score']:.2f}", S), P("0 = sounds human, 1 = sounds AI-made, 0.50 = cut-off", S)]]
     if similarity is not None:
-        rows.append([P("Voice similarity", S), P(f"{similarity:.2f}", S), P(f"Same voice from {speaker.SAME:.2f}, different below {speaker.DIFFERENT:.2f}", S)])
+        rows.append([P("Voice similarity", S), P(f"{similarity:.2f}", S), P(f"Close match from {close:.2f}, different below {speaker.DIFFERENT:.2f}", S)])
+    if caller is not None:
+        rows.append([P("Similarity to the suspected caller", S), P(f"{caller:.2f}", S), P(f"One voice must be closer by {speaker.CLOSER:.2f} to be named", S)])
     rows += [[P("Recording clarity", S), P(f"{ai['clarity']:.0f} dB", S), P(f"Below {voice.NOISY_DB:.0f} dB is too noisy to rule out an AI voice", S)], [P("Language chosen", S), P(language, S), P("Sets the cut-off that is used", S)]]
     story += [R._table(rows, [38 * mm, 40 * mm, R.W - 78 * mm]), Paragraph("Limitations", R.H2)] + [P("- " + t) for t in LIMITS]
     return R._build(story, "Satyapath voice check")

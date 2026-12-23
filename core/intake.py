@@ -19,6 +19,7 @@ import json
 import logging
 import os
 import re
+import shutil
 import tempfile
 import zipfile
 from pathlib import Path
@@ -73,6 +74,21 @@ def _store_path(p: Path) -> str:
 def file_path(f: EvidenceFile) -> Path:
     """Absolute path of a file's working copy."""
     return resolve(f.working_path)
+
+
+def remove(file_id: int, actor: str, reason: str, conn) -> None:
+    """Remove a file from its case and delete the app's working copy of it. The person's own original, wherever it is, is not touched."""
+    f = store.get_file(conn, file_id)
+    shared = store.remove_file(conn, file_id, actor, reason)
+    p = file_path(f)
+    if shared or p.parent.name != "working" or p.parent.parent.name != str(f.case_id):      # only ever delete inside this case's own working folder
+        return
+    for d in (p.with_name(p.name + ".pages"), p.with_name(p.name + ".heatmaps")):
+        shutil.rmtree(d, ignore_errors=True)
+    try:
+        p.unlink(missing_ok=True)
+    except OSError:                      # open in another program: the entry is gone, the copy stays until the folder is cleaned
+        log.warning("working copy of file %s could not be deleted", file_id)
 
 
 def pages_dir(f: EvidenceFile) -> Path:

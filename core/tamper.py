@@ -456,6 +456,25 @@ def _self_match(des: np.ndarray, chunk: int = 1024) -> tuple[np.ndarray, np.ndar
     return idx, dist
 
 
+CM_MIN_SAME = 0.5       # a real copy keeps its pixels: 0.61 or more on 34 known copies; repeated printed words are often far below
+CM_MIN_SAME_TEXT = 0.9  # a strip as low as a line or two of print must be nearly identical, or it is the same phrase printed twice
+CM_LINE_H = 48          # height (px on a page of 1600 px) of such a strip
+
+
+def _sameness(gray: np.ndarray, M: np.ndarray, s: float, dst: tuple) -> float:
+    """-1..1: how alike the fine detail of the two areas is, once the source is laid over the target."""
+    x, y, w, h = (max(int(round(v * s)), 0) for v in dst)
+    A = M.astype(np.float64).copy()
+    A[:, 2] = A[:, 2] * s - (x, y)
+    g = gray.astype(np.float32)
+    hp = g - cv2.GaussianBlur(g, (0, 0), 3)
+    b = hp[y:y + h, x:x + w]
+    if b.size < 64:
+        return 1.0
+    a = cv2.warpAffine(hp, A, (b.shape[1], b.shape[0]), flags=cv2.INTER_LINEAR)
+    return float(((a - a.mean()) * (b - b.mean())).mean() / (a.std() * b.std() + 1e-6))
+
+
 def copy_move(img: np.ndarray, rendered_pdf: bool = False) -> MapResult:
     """Copy-move: SIFT keypoints matched against the same image; pairs clustered by offset (DBSCAN) and verified
     with a RANSAC similarity transform. Each region is a target box linked to its source box (Region.pair).
@@ -518,6 +537,10 @@ def copy_move(img: np.ndarray, rendered_pdf: bool = False) -> MapResult:
         if abs(dy) <= 2 and max(src[3], dst[3]) < CM_TEXT_H:     # glyph repeats along a text line
             continue
         if max(dst[2], dst[3]) / max(min(dst[2], dst[3]), 1) > CM_MAX_ASPECT:
+            continue
+        same = _sameness(gray, M, s, dst)
+        line = max(dst[3], src[3]) * 1600 / max(H, W) <= CM_LINE_H
+        if same < (CM_MIN_SAME_TEXT if line else CM_MIN_SAME):    # similar shapes, not the same pixels
             continue
         score = (1.0 - math.exp(-(n_in - CM_MIN_MATCHES + 4) / 20.0)) * (n_in / len(c)) ** 0.5
         regions.append(Region(dst, float(score), float(n_in), pair=src))

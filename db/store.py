@@ -322,6 +322,25 @@ def list_entities_for_case(conn, case_id: int) -> list[dict]:
     return [dict(r) for r in rows]
 
 
+def remove_file(conn, file_id: int, actor: str, reason: str) -> bool:
+    """Take a file and its results out of its case. What it was, its hash, its custody log, who removed it and why are kept in removed_files.
+    Returns whether another entry still uses the same working copy on disk."""
+    f = get_file(conn, file_id)
+    if not f:
+        raise ValueError(f"no file {file_id}")
+    if not (reason or "").strip():
+        raise ValueError("a reason is needed")
+    with conn:                                      # both or neither
+        conn.execute("INSERT INTO removed_files (case_id, file_id, original_name, sha256, ingested_at, removed_by, reason, custody) VALUES (?,?,?,?,?,?,?,?)",
+                     (f.case_id, file_id, f.original_name, f.sha256, f.ingested_at, actor, reason.strip(), json.dumps(get_custody_log(conn, file_id), ensure_ascii=False)))
+        conn.execute("DELETE FROM files WHERE file_id = ?", (file_id,))
+    return conn.execute("SELECT 1 FROM files WHERE working_path = ? LIMIT 1", (f.working_path,)).fetchone() is not None
+
+
+def list_removed(conn, case_id: int) -> list[dict]:
+    return [dict(r) for r in conn.execute("SELECT * FROM removed_files WHERE case_id = ? ORDER BY removed_id DESC", (case_id,))]
+
+
 def delete_case(conn, case_id: int) -> None:
     conn.execute("DELETE FROM cases WHERE case_id = ?", (case_id,))
     conn.commit()

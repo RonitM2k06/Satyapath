@@ -265,3 +265,39 @@ def test_case_assistant_page(env, monkeypatch):
     assert not at.exception and any("sp-bot" in m.value and "files" in m.value for m in at.markdown)
     at.chat_input[0].set_value("Which file should I open first?").run(timeout=60)
     assert not at.exception and sum("sp-bot" in m.value for m in at.markdown) >= 2
+
+
+def test_remove_a_file_keeps_a_record(env, monkeypatch, tmp_path):
+    from PIL import Image
+    from core import intake, report
+    conn = store.connect(env["db"])
+    cid = store.create_case(conn, "Removal", "Officer X")
+    a, b = tmp_path / "a.jpg", tmp_path / "b.jpg"
+    Image.new("RGB", (200, 100), (9, 90, 160)).save(a)
+    Image.new("RGB", (200, 100), (160, 90, 9)).save(b)
+    fa, fb = intake.ingest(cid, [a, b], "Officer X", conn=conn, workspace=tmp_path / "ws")
+    copy = intake.file_path(fa)
+    assert copy.exists()
+    with pytest.raises(ValueError):
+        intake.remove(fa.file_id, "Officer X", " ", conn)
+    assert copy.exists() and store.get_file(conn, fa.file_id)
+    intake.remove(fa.file_id, "Officer X", "Uploaded by mistake", conn)
+    assert not copy.exists() and a.exists() and store.get_file(conn, fa.file_id) is None and intake.file_path(fb).exists()
+    r, = store.list_removed(conn, cid)
+    assert (r["original_name"], r["sha256"], r["removed_by"], r["reason"]) == ("a.jpg", fa.sha256, "Officer X", "Uploaded by mistake") and "ingest" in r["custody"]
+    assert report.case_report_pdf(conn, cid, "Officer X")[:4] == b"%PDF"
+    at = run("2_Triage.py", env, monkeypatch, case_id=cid)
+    assert not at.exception, at.exception
+    assert any("Removed files (1)" in e.label for e in at.expander) and any(x.key == f"del{fb.file_id}" for x in at.button)
+
+
+def test_review_can_switch_case_by_number(env, monkeypatch):
+    conn = store.connect(env["db"])
+    other = store.create_case(conn, "Another case", "Officer X")
+    at = run("3_Review.py", env, monkeypatch, file_id=env["files"][0])
+    pick = next(x for x in at.selectbox if x.label == "Case number")
+    assert pick.value == env["case"]
+    pick.set_value(other).run(timeout=60)
+    assert not at.exception and at.session_state["case_id"] == other
+    next(x for x in at.selectbox if x.label == "Case number").set_value(env["case"]).run(timeout=60)
+    assert not at.exception and at.session_state["case_id"] == env["case"] and any(x.label.startswith("File (") for x in at.selectbox)

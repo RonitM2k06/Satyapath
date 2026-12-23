@@ -150,3 +150,17 @@ CREATE INDEX IF NOT EXISTS idx_files_case     ON files(case_id);
 CREATE INDEX IF NOT EXISTS idx_findings_file  ON findings(file_id);
 CREATE INDEX IF NOT EXISTS idx_custody_file   ON custody_log(file_id);
 CREATE INDEX IF NOT EXISTS idx_entities_value ON entities(kind, value);
+
+-- Files that an officer removed from a case. The file and its results are gone; this record of it stays, with its custody log.
+CREATE TABLE IF NOT EXISTS removed_files (
+    removed_id    INTEGER PRIMARY KEY AUTOINCREMENT,
+    case_id       INTEGER NOT NULL REFERENCES cases(case_id) ON DELETE CASCADE,
+    file_id       INTEGER NOT NULL,
+    original_name TEXT NOT NULL,
+    sha256        TEXT NOT NULL,
+    ingested_at   TEXT,
+    removed_by    TEXT NOT NULL,
+    removed_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    reason        TEXT NOT NULL,
+    custody       TEXT NOT NULL  -- JSON: the file's custody log at the time
+);

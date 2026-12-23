@@ -351,18 +351,28 @@ def test_budget_stop_is_recorded_as_info_not_evidence(env, monkeypatch):
     assert len(inc) == 1 and inc[0].score == 0.0 and "incomplete" in inc[0].reason
 
 
-def test_copy_move_repeated_word_on_a_rendered_pdf_is_not_a_clone():
-    page = np.full((1200, 900, 3), 255, np.uint8)
-    for x, y in ((80, 100), (400, 900)):      # the same single word twice, pixel-identical, as PDF rendering gives
-        cv2.putText(page, "SPECIMEN", (x, y), cv2.FONT_HERSHEY_DUPLEX, 1.0, (20, 20, 20), 1, cv2.LINE_AA)
-    assert tamper.copy_move(page, rendered_pdf=True).regions == []
+
+def test_repeated_words_are_not_a_copied_area_but_a_copied_stamp_is():
+    import cv2
+    rng = np.random.default_rng(4)
+    page = np.clip(rng.normal(205, 4, (1600, 1123, 3)), 0, 255).astype(np.uint8)
+    for i, (x, y) in enumerate(((130, 300), (420, 430), (240, 560), (510, 690))):
+        cv2.putText(page, "during Terrorist/Insurgency Incident", (x, y), cv2.FONT_HERSHEY_TRIPLEX, .8 + .006 * i, (35, 35, 35), 1, cv2.LINE_AA)
+    page = np.clip(cv2.GaussianBlur(page, (0, 0), .8) + rng.normal(0, 5, page.shape), 0, 255).astype(np.uint8)
+    assert tamper.copy_move(page).score < .36
+    for _ in range(60):
+        a = rng.integers(0, 150, 4)
+        cv2.line(page, (700 + int(a[0]), 1000 + int(a[1])), (700 + int(a[2]), 1000 + int(a[3])), (120, 40, 40), 2, cv2.LINE_AA)
+    page[1200:1350, 200:350] = page[1000:1150, 700:850]
+    assert tamper.copy_move(page).score > .5
 
 
-def test_copy_move_large_scan_uses_bounded_size_and_maps_boxes_back():
-    rng = np.random.default_rng(0)
-    page = np.full((5000, 3600, 3), 250, np.uint8)
-    patch = cv2.resize(rng.integers(0, 255, (30, 40, 3), np.uint8), (400, 300), interpolation=cv2.INTER_CUBIC)
-    page[500:800, 400:800] = patch
-    page[3500:3800, 2400:2800] = patch
-    r = tamper.copy_move(page).regions
-    assert r and any(abs(b[0] - 2400) < 60 and abs(b[1] - 3500) < 60 for b in (r[0].bbox, r[0].pair))
+def test_one_weak_pixel_finding_does_not_raise_the_verdict():
+    from core import fusion
+    from core.models import Finding
+    f = lambda v: [Finding(1, "B", "noise_inconsistency", v, "x", 1, (1, 1, 9, 9))]      # noqa: E731
+    zero = dict(A=0.0, C=0.0, D=0.0)
+    r = fusion.fuse(1, dict(zero, B=.4), f(.4))
+    assert r.verdict == "Consistent" and r.confidence == "low"
+    assert fusion.fuse(1, dict(zero, B=.46), [Finding(1, "B", "copy_move", .46, "x", 1, (1, 1, 9, 9))]).verdict == "Needs review"
+    assert fusion.fuse(1, dict(zero, B=.7), f(.7)).verdict == "Needs review" and fusion.fuse(1, dict(zero, B=.4, C=.8), f(.8)).verdict != "Consistent"

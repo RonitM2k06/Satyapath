@@ -16,6 +16,7 @@ from typing import Optional
 from core.config import load_config
 from core.models import FileResult, Finding
 
+LONE_WEAK = 0.5   # a pixel check alone, with every finding weaker than this, is not enough to ask for a review: see fuse()
 FLAG = 0.3   # a module score at or above this counts as that module "flagging" the file
 
 
@@ -66,6 +67,11 @@ def fuse(file_id: int, module_scores: dict[str, float], findings: list[Finding],
     else:
         w = {m: v for m, v in cfg["fusion_weights"].items() if m in module_scores}
         score = 100.0 * sum(w[m] * module_scores[m] for m in w) / (sum(w.values()) or 1.0)
+    # Emblems and stamps on genuine scans often give one weak texture finding. Alone it is shown to the officer but does not raise the
+    # verdict. A copied area is different: its pixels were compared, so it always counts.
+    if (max((v for m, v in module_scores.items() if m != "B"), default=0.0) < FLAG and max_severity(findings) < LONE_WEAK
+            and not any(f.type.startswith("copy_move") and f.score > 0 for f in findings)):
+        score = min(score, cfg["verdict_thresholds"]["needs_review"] - 1.0)
     score = round(score, 2)
     return FileResult(file_id, score, verdict_for(score, cfg), confidence_for(score, module_scores, findings, cfg),
                       dict(module_scores), findings)

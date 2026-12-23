@@ -42,6 +42,13 @@ def _nav(current: str = "") -> None:
                 st.markdown(f'<div style="padding:6px 24px;color:#D5DEEA">{label}</div>', unsafe_allow_html=True)
 
 
+def choose_case(key: str) -> None:
+    """Make the case picked in the widget `key` the active one. The open file belongs to the old case, so it is forgotten."""
+    st.session_state["case_id"] = st.session_state[key]
+    for k in ("file_id", "finding_id"):
+        st.session_state.pop(k, None)
+
+
 def sidebar(current: str = ""):
     """Brand, case picker, navigation, officer name, footer. Returns (conn, case or None, officer)."""
     c = conn()
@@ -55,8 +62,8 @@ def sidebar(current: str = ""):
                 ids = [x.case_id for x in cases]
                 cur = st.session_state.get("case_id")
                 labels = {k.case_id: f"#{k.case_id} · {k.title}" for k in cases}
-                pick = st.selectbox("Active case", ids, index=ids.index(cur) if cur in ids else 0, format_func=labels.get)
-                st.session_state["case_id"] = pick
+                st.session_state["case_id"] = st.session_state["active_case"] = pick = cur if cur in ids else ids[0]
+                st.selectbox("Active case", ids, format_func=labels.get, key="active_case", on_change=choose_case, args=("active_case",))
                 case = store.get_case(c, pick)
             else:
                 st.caption("No cases yet. Create one on Home.")

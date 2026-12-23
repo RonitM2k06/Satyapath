@@ -241,3 +241,57 @@ def test_voice_screen_and_report():
         assert "<script>alert" not in html and h > 400 and V.STEPS[tone]
     pdf = voice_report_pdf("#1 x", "o", "Hindi", "Possible voice clone", "w", [dict(role="Suspicious", name="a.mp3", sha="0" * 64, track=t)], r, .44)
     assert pdf[:4] == b"%PDF"
+
+
+def test_the_genuine_recording_is_a_yardstick():
+    from core import speaker
+    r = lambda level, genuine, clarity=12.0: dict(level=level, genuine=genuine, clarity=clarity)      # noqa: E731
+    assert speaker.with_reference(r("ai", -3), r("ai", -2))[0]["level"] == "unclear"                 # both trigger it: the file or the phone, not AI
+    assert speaker.with_reference(r("noisy", .5), r("noisy", 4.0))[0]["level"] == "ai"               # hidden by noise, but far below the genuine one
+    assert speaker.with_reference(r("noisy", 2.4), r("noisy", 4.0)) == (r("noisy", 2.4), None)
+    assert speaker.with_reference(r("noisy", .5), r("none", 5.0, 40.0))[1] is None                   # not recorded in similar noise: no comparison
+    assert speaker.with_reference(r("ai", -3), r("none", 4.0))[0]["level"] == "ai"
+
+
+def test_mimicry_is_told_from_a_clone():
+    from core import speaker as S
+    assert S.conclude("none", "different")[1] == "Possible mimicry" and "clone" in S.conclude("ai", "same")[1]
+    assert S.with_caller("none", .2, .7)[1].startswith("Possible mimicry") and S.with_caller("none", .7, .2)[1] == "Closer to the claimed person"
+    assert S.with_caller("none", .1, .2)[1] == "Matches neither person" and S.with_caller("noisy", .55, .6)[1] == "Cannot tell the two apart"
+    assert S.with_caller("ai", .2, .9)[1] == "Possible AI voice"
+
+
+def test_the_reasons_match_the_decision():
+    from core import speaker as S
+    r = dict(level="none", score=.03, parts=[(0, .03), (2, .05)], clarity=30.0, seconds=12.0)
+    rows, text = S.explain(r, "Possible mimicry by the suspected caller", .18, .72)
+    says = {x["Parameter"]: x["Says"] for x in rows}
+    assert says["Signs of AI"] == "Human" and says["Match with the real person"] == "Different person" and says["Match with the suspected caller"] == "Same person" and says["Difference between the two matches"] == "Closer to the suspected caller"
+    assert "a person is speaking" in text and "does not match the real person and matches the suspected caller" in text
+    rows, text = S.explain(dict(r, level="ai", score=.98, parts=[(0, .97)], clarity=12.0, seconds=4.0), "Possible voice clone", .8)
+    assert rows[0]["Says"] == "AI-made" and "software probably made the voice; it matches the real person" in text and len(rows) == 5
+    assert len(S.explain(r, "x")[0]) == 4
+
+
+def test_a_practised_mimic_is_not_called_the_same_person(monkeypatch):
+    from core import speaker as S
+    monkeypatch.setattr(S, "embed", lambda x, it=iter([np.array([1.0, 0.0]), np.array([.52, (1 - .52 ** 2) ** .5])]): next(it))
+    monkeypatch.setattr(S.voice, "load", lambda d: np.ones(80000, np.float32) * .1)
+    monkeypatch.setattr(S, "speech_only", lambda x: x)
+    r = S.compare(b"a", b"b")
+    tone, title, _ = S.conclude("none", r["level"])
+    assert r["level"] == "unclear" and tone == "warn" and "mimicry possible" in title
+    says = {x["Parameter"]: x["Says"] for x in S.explain(dict(level="none", score=0., parts=[(0, 0.)], clarity=27., seconds=19.), title, .52)[0]}
+    assert says["Match with the real person"] == "Partly similar"
+    assert S.conclude("ai", "unclear")[1] == "Possible voice clone"
+
+
+def test_more_genuine_recordings_use_their_average_and_a_stricter_limit(monkeypatch):
+    from core import speaker as S
+    v = {b"q": [1.0, 0.0, 0.0], b"a": [.62, (1 - .62 ** 2) ** .5, 0.0], b"b": [.62, 0.0, (1 - .62 ** 2) ** .5]}
+    monkeypatch.setattr(S.voice, "load", lambda d: d)
+    monkeypatch.setattr(S, "speech_only", lambda x: type("X", (bytes,), {"__len__": lambda s: 80000})(x))
+    monkeypatch.setattr(S, "embed", lambda x: np.array(v[bytes(x)]))
+    one, two = S.compare(b"q", b"a"), S.compare(b"q", b"a", b"b")
+    assert one["level"] == "same" and one["close"] == .60 and one["used"] == 1
+    assert two["similarity"] > one["similarity"] and two["close"] == .65 and two["used"] == 2

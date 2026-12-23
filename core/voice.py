@@ -18,6 +18,7 @@ RATE, MAX_S = 16000, 300
 FILES = {"spectra": "spectra-0.onnx", "voiceguard": "voiceguard/model.onnx", "indictts": "voice.onnx"}
 NAMES = {"spectra": "Spectra-0", "voiceguard": "VoiceGuard Indic", "indictts": "IndicTTS detector"}
 WINDOW = {"spectra": (64600, 32300), "voiceguard": (64600, 32300), "indictts": (32000, 16000)}      # samples heard at a time, step
+LOUD_REAL = 4.3      # in background chatter, 19 of 32 real voices and 2 of 93 AI voices were above this
 NOISY_DB, SURE_REAL = 19.0, 1.0      # measured on Hindi clips with added noise: missed clones fell below one of these, 95% of clean real voices were above both
 SPECTRA_THR = -1.0625009      # the authors' cut-off on the "genuine" output; voice_model/calibrate.py can write a better one for Indian voices
 TYPES = ["mpeg", "mpga", "ogg", "opus", "mp3", "m4a", "wav", "flac", "aac", "mp4", "amr", "webm", "3gp"]
@@ -126,11 +127,12 @@ def check(data: bytes, kind: str | None = None, hindi_english: bool = False) -> 
     net = _net(str(p), p.stat().st_mtime) if w else None
     m = [margin(kind, net, v, thr) for _, v in w]
     r = [_sig(d) for d in m]
+    avg = None
     score = None if not m else float(np.mean(r)) if kind == "indictts" else _sig(float(np.mean(m)))
     level = None
     if m and kind != "spectra":
         level = "ai" if score >= .5 else "unclear" if max(r) >= .5 else "none"
     elif m:                                   # avg = the detector's "genuine" output
         avg = thr - float(np.mean(m))
-        level = "ai" if avg <= thr else "noisy" if clarity(x) < NOISY_DB else "unclear" if avg <= SURE_REAL else "none"
-    return dict(level=level, parts=[(t, q) for (t, _), q in zip(w, r)], score=score, peak=max(r, default=None), seconds=len(x) / RATE, clarity=clarity(x), kind=kind, window=WINDOW[kind][0] / RATE)
+        level = "ai" if avg <= thr else "noisy" if clarity(x) < NOISY_DB and avg < LOUD_REAL else "unclear" if avg <= SURE_REAL else "none"
+    return dict(level=level, genuine=avg, parts=[(t, q) for (t, _), q in zip(w, r)], score=score, peak=max(r, default=None), seconds=len(x) / RATE, clarity=clarity(x), kind=kind, window=WINDOW[kind][0] / RATE)
