@@ -76,6 +76,46 @@ def test_details_of_any_document():
     assert scan.details("Meeting on Tuesday at the office") == ([], [])
 
 
+STAMP = """INDIA NON JUDICIAL
+Government of Uttar Pradesh
+e-Stamp
+Certificate No. | IN-UP12345678901234T
+Certificate Issued Date | 30-Jun-2021 11:29 AM
+Account Reference | NEWIMPACC (SV)/ up10000001/ DEMO NAGAR/ UP-DMO
+Unique Doc. Reference | SUBIN-UPUP1000000112345678901234T
+Purchased by | RAVI DEMO 5 0 MOHAN DEMO
+Property Description | Not Applicable
+First Party | RAVI DEMO S O MOHAN DEMO
+Second Party | Not Applicable
+Stamp Duty Amount(Rs.) | 10
+% 7 (Ten only)
+I RAVI DEMO S/O MOHAN DEMO aged about 21 years do hereby"""
+
+
+def state(text):
+    v, signs = scan.details(text)
+    return v, scan.checks(text, v, signs, today=date(2026, 12, 23))
+
+
+def test_e_stamp_form():
+    v, found = state(STAMP)
+    got = {(x.kind, x.value) for x in v}
+    assert scan.kind_of(STAMP) == "e-Stamp paper"
+    assert {("Certificate No", "IN-UP12345678901234T"), ("First Party", "RAVI DEMO S O MOHAN DEMO"), ("Date", "30 Jun 2021"), ("Amount", "₹10")} <= got and not any(x.value == "Not Applicable" for x in v)
+    assert len(found) == 7 and {s for s, _ in found} == {"ok"}
+    for old, new, word in (("Government of Uttar Pradesh", "Government of Bihar", "state code"), ("I RAVI DEMO S/O MOHAN DEMO", "I SUNIL SPECIMEN S/O ARUN SPECIMEN", "statement is made by"),
+                           ("(Ten only)", "(Fifty only)", "Amount in words"), ("30-Jun-2021", "31-Jun-2021", "calendar"), ("30-Jun-2021", "30-Jun-2031", "after today")):
+        bad = [t for s, t in state(STAMP.replace(old, new))[1] if s == "bad"]
+        assert len(bad) == 1 and word in bad[0], (new, bad)
+
+
+def test_labels_and_values_far_apart_are_joined():
+    w = [Word(t, 95, (x, y, 60, 20), (b, 1, 1)) for b, (t, x, y) in enumerate((("IN-UP123", 500, 2), ("Certificate", 10, 0), ("Second", 10, 40), ("Nobody", 500, 41)))]
+    assert scan.rows(w) == "Certificate | IN-UP123\nSecond | Nobody"
+    v = [scan.Value("Report number", "AB/12345", "ab12345")]
+    assert scan.second_reading(v, "Report No: AB/12346")[0].unsure == "AB/12346"
+
+
 def test_check_digits_and_masked_aadhaar():
     assert scan._verhoeff("2363") and not scan._verhoeff("2364") and scan._luhn("490154203237518") and not scan._luhn("490154203237519")
     v, signs = scan.details("Government of India Aadhaar\n2345 6789 0123")

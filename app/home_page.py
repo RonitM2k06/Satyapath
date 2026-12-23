@@ -42,8 +42,8 @@ SIGNATURE = [("face", "Deepfake check", "Finds swapped faces and AI-made people 
               _rows("Example: UTR 6352 0441 8273", [("", "Receipt", "Bank"), ("Amount", "!₹50,000", "!₹5,000"), ("Date", "18 Dec", "18 Dec")]), "7_Records.py", "Compare records"),
              ("person_search", "Scammer leads", "Links cases that share a phone number, UPI ID, bank account or message, and lists what to request.",
               _rows("Example: shared between cases", [("90000 00011", "!2 cases"), ("A/c …0017", "!2 cases"), ("Same text", "2 cases")]), "9_Scammer_Leads.py", "See links")]
-MORE = [("smart_toy", "Edited areas", "Marks where a payment screenshot was changed.", "8_AI_Checks.py"), ("timeline", "Timeline", "Payments, chats and calls in order.", "6_Timeline.py"),
-        ("forum", "Evidence assistant", "Explains why a file is flagged.", "3_Review.py"), ("description", "Report", "One PDF with decisions and custody log.", "4_Report.py")]
+MORE = [("smart_toy", "AI-made images", "Finds pictures made by AI tools, and edited payment screenshots.", "8_AI_Checks.py"), ("timeline", "Timeline", "Payments, chats and calls in order.", "6_Timeline.py"),
+        ("forum", "Case assistant", "Answers questions about the whole case, in plain words.", "13_Assistant.py"), ("description", "Report", "One PDF with decisions and custody log.", "4_Report.py")]
 C.section("Signature features", "opens for the active case")
 for start in (0, 2):
     for i, (col, (icon, name, text, sample, page, action)) in enumerate(zip(st.columns(2), SIGNATURE[start:start + 2]), start):

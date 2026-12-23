@@ -164,3 +164,24 @@ def conclude(r: dict) -> tuple[str, str, str]:
     if r["small"] and not faces:
         return "warn", "Face too small to check", "Ask for the original, larger picture."
     return "ok", "No sign of a deepfake", "This does not prove that the picture is genuine. Some fakes are missed, and WhatsApp compression can hide the signs of AI."
+
+
+def check_image(bgr: np.ndarray) -> dict:
+    """Was the whole picture made by an AI tool? For any picture, with or without people: only the two whole-picture models run."""
+    have = available()
+    pic = picture_score(bgr) if have["picture"] else None
+    new = newer_score(bgr) if have["newer"] else None
+    return dict(faces=[], small=0, picture=pic, picture_level=level("picture", pic) if pic is not None else None, newer=new, newer_level=level("newer", new) if new is not None else None)
+
+
+def conclude_image(r: dict, labels=()) -> tuple[str, str, str]:
+    """(tone, title, explanation). labels: what ai_label.scan found in the file; an AI tool's own label outranks the models."""
+    whole = (r["picture_level"], r["newer_level"])
+    said = next((why for kind, why in labels if kind in ("made", "edited")), None)
+    if said:
+        return "bad", "Labelled as AI", f"The file itself carries a label from an AI tool: {said}"
+    if "bad" in whole:
+        return "bad", "Probably AI-made", "The picture has patterns that AI image tools leave behind."
+    if "warn" in whole:
+        return "warn", "Undecided", "There are some signs of AI, but not enough to say."
+    return "ok", "No sign of AI found", "This does not prove that it is a real photo. In our test about 1 in 7 AI pictures was missed."

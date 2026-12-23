@@ -243,3 +243,25 @@ def test_a_photo_can_be_added_on_the_checking_pages(env, monkeypatch, tmp_path):
         assert any(f.original_name == "holiday.jpg" for f in after) and len(after) <= n + 1
         at.run(timeout=60)                                                                  # a rerun must not add it again
         assert len(store.list_files(store.connect(env["db"]), env["case"])) == len(after)
+
+
+def test_ai_image_tab(env, monkeypatch):
+    from core import deepfake
+    monkeypatch.setattr(deepfake, "available", lambda: dict(face=False, picture=True, newer=True, photo=False))
+    monkeypatch.setattr(deepfake, "picture_score", lambda im: .1)
+    monkeypatch.setattr(deepfake, "newer_score", lambda im: .97)
+    at = run("8_AI_Checks.py", env, monkeypatch)
+    next(b for b in at.button if b.label.startswith("Check all")).click().run(timeout=90)
+    assert not at.exception and not at.error, (at.exception, at.error)
+    assert any("mistakes by eye" in m.value for m in at.markdown)
+    f = next(x for x in store.list_files(store.connect(env["db"]), env["case"]) if x.mime != "application/pdf")
+    assert any("AI image check" in x["details"] for x in store.get_custody_log(store.connect(env["db"]), f.file_id))
+
+
+def test_case_assistant_page(env, monkeypatch):
+    at = run("13_Assistant.py", env, monkeypatch)
+    assert not at.exception, at.exception
+    next(b for b in at.button if b.label == "Summarise this case").click().run(timeout=60)
+    assert not at.exception and any("sp-bot" in m.value and "files" in m.value for m in at.markdown)
+    at.chat_input[0].set_value("Which file should I open first?").run(timeout=60)
+    assert not at.exception and sum("sp-bot" in m.value for m in at.markdown) >= 2

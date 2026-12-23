@@ -22,7 +22,7 @@ from db import store  # noqa: E402
 DISCLAIMER = C.DISCLAIMER
 VERDICT_EMOJI = {"Consistent": "🟢", "Needs review": "🟠", "Strong signs of tampering": "🔴"}
 
-NAV = [("Workspace", [("home_page.py", "Home", "home"), ("1_Upload.py", "Upload", "upload_file"), ("2_Triage.py", "Triage", "view_list")]),
+NAV = [("Workspace", [("home_page.py", "Home", "home"), ("1_Upload.py", "Upload", "upload_file"), ("2_Triage.py", "Triage", "view_list"), ("13_Assistant.py", "Case assistant", "forum")]),
        ("Investigate", [("3_Review.py", "Review", "search"), ("6_Timeline.py", "Timeline", "timeline"), ("7_Records.py", "Records", "table_view"), ("5_Entities.py", "Entities", "hub"), ("12_Scan_Document.py", "Scan document", "photo_camera"), ("10_Voice_Check.py", "Voice check", "graphic_eq"), ("11_Deepfake_Check.py", "Deepfake check", "face"), ("8_AI_Checks.py", "AI checks", "smart_toy"), ("9_Scammer_Leads.py", "Scammer leads", "person_search")]),
        ("Output", [("4_Report.py", "Report", "description")])]
 

@@ -11,6 +11,11 @@ from voice_view import CSS, ICONS, meter
 
 COL = {"bad": "#FF6B6B", "warn": "#F2B84B", "ok": "#4CC2B4"}
 FACE_METERS = (("swap, photo model", "photo", "photo"), ("swap, video model", "face", "score"))
+IMAGE_STEPS = {
+    "bad": ["Look for mistakes by eye: hands, text, reflections, shadows and repeated objects.", "Ask the sender for the original file and for other photos taken at the same time.", "Compare it with the place, vehicle or object itself.", "Send the original to the forensic lab with this result."],
+    "warn": ["Ask for the original file, not a forwarded copy.", "Ask for other photos taken at the same time.", "Compare it with the place, vehicle or object itself."],
+    "ok": ["A real photo can still be old or from another place. Search for it online.", "Check the date and camera details in Review.", "Compare it with the place, vehicle or object itself."],
+}
 STEPS = {
     "bad": ["Get the original file from the phone it was received on, not a forwarded copy.", "Search for the picture online: the real person's photo may be public.",
             "Ask the platform for the account's registration and login details.", "Send the original to the forensic lab with this result."],
@@ -35,9 +40,9 @@ def _meter(title, kind, score, low, high):
     return meter(title, score, f"{score * 100:.0f} / 100", [(unsure, COL["ok"]), (sure, COL["warn"]), (1, COL["bad"])], low, high)
 
 
-def panel(bgr, r: dict) -> tuple[str, int]:
-    """(HTML, height)"""
-    tone, title, why = deepfake.conclude(r)
+def panel(bgr, r: dict, verdict=None) -> tuple[str, int]:
+    """(HTML, height). verdict: for a check of the whole picture, which says nothing about faces."""
+    tone, title, why = verdict or deepfake.conclude(r)
     H, W = bgr.shape[:2]
     faces = r["faces"] or []
     boxes = "".join(f'<div class="fb" style="left:{f["box"][0] / W * 100:.2f}%;top:{f["box"][1] / H * 100:.2f}%;width:{f["box"][2] / W * 100:.2f}%;height:{f["box"][3] / H * 100:.2f}%;border-color:{COL[f["level"]]}">'
@@ -47,7 +52,9 @@ def panel(bgr, r: dict) -> tuple[str, int]:
         if r.get(kind) is not None:
             rows += f'<div class="f"><div>{_meter(name, kind, r[kind], "Looks like a photo", "Looks AI-made")}</div></div>'
     notes = []
-    if r["faces"] is None:
+    if verdict:
+        pass
+    elif r["faces"] is None:
         notes.append("The face model is not installed, so faces were not checked.")
     elif not faces:
         notes.append("No face large enough to check was found." if r["small"] else "No face was found.")

@@ -1,5 +1,6 @@
 """Scan document: hold any document up to the camera, read it, and check what it says against itself, the case, the bank and other cases."""
 import hashlib
+import importlib
 import json
 import sys
 import tempfile
@@ -17,6 +18,9 @@ import components as C
 import ui
 from core import intake, pipeline, scan
 from db import store
+
+if not hasattr(scan, "checks"):      # the app was left running while the code was updated: load the new version
+    scan = importlib.reload(scan)
 
 TONE = {"differ": ("bad", "Contradicted by the bank"), "missing": ("bad", "Not in the bank records"), "unclear": ("warn", "Check by eye"), "agree": ("ok", "Matches the bank")}
 SS = st.session_state
@@ -43,12 +47,12 @@ with left:
         shots = [one] if one else []
     else:
         shots = st.file_uploader("Photos of the document, one per page (JPG or PNG)", type=["jpg", "jpeg", "png"], accept_multiple_files=True, key=f"scan_up_{turn}")
-    pages = list(SS["scan_pages"])
+    pages = [p for p in SS["scan_pages"] if "second" in p[1]]
     for s in shots:
         data = s.getvalue()
         sha = hashlib.sha256(data).hexdigest()
         cache = SS.setdefault("scan_cache", {})
-        if sha not in cache:
+        if "second" not in cache.get(sha, {}):
             try:
                 with st.spinner("Reading the document…"):
                     cache[sha] = scan.read(scan.decode(data))
@@ -80,6 +84,8 @@ with left:
 kind = scan.kind_of(text)
 values, signs = scan.details(text)
 scan.look_up(c, cid, values)
+scan.second_reading(values, "\n".join(p[1]["second"] for p in pages))
+found = scan.checks(text, values, signs)
 twin = scan.closest_file(c, cid, text)
 diff = scan.differences(c, cid, twin[0], text) if twin else []
 pay = scan.payment_fields(text)
@@ -117,15 +123,25 @@ with right:
         result("bad", "Differs from the file in the case", f"Looks like {escape(twin[0])}, but {len(diff)} line{'s are' if len(diff) > 1 else ' is'} different", rows + '<div style="margin-top:8px">Check these by eye: a misread photo can also cause a difference.</div>')
     elif twin:
         result("ok", "Same as a file in the case", f"Reads the same as {escape(twin[0])}", f"{twin[1]:.0%} of the file's words were found in the photo and no number was read differently.")
-    if signs:
-        result("warn", "Disagrees with itself", "The document contradicts itself, or was misread", "".join(f"<div>• {escape(s)}</div>" for s in signs))
-
     others = [v for v in values if v.cases]
     if others:
         result("warn", "Seen in other cases", f"{len(others)} detail{'s' if len(others) > 1 else ''} also appear{'' if len(others) > 1 else 's'} in another case",
                "".join(f"<div>• {escape(v.kind)} <b>{escape(v.value)}</b>: {escape(', '.join(v.cases))}</div>" for v in others))
-    if not (bank or twin or signs or others):
-        st.info("Nothing in the case contradicts this document. That does not show that it is genuine.", icon=":material/info:")
+    bad, warn, ok = ([t for s, t in found if s == x] for x in ("bad", "warn", "ok"))
+    here = [v for v in values if any(n for n in v.here if twin is None or n != twin[0])]
+    warn += [f"{v.kind} was read two ways: {v.value} and {v.unsure}. Compare it with the paper." for v in values if v.unsure]
+    if here:
+        ok.append(f"{len(here)} detail{'s' if len(here) > 1 else ''} also appear{'' if len(here) > 1 else 's'} in other files of this case. See the table below.")
+    todo = [] if twin else ["No file in this case looks like the same document. Upload the original or the issuer's copy to compare them line by line."]
+    if not here and not twin:
+        todo.append("None of its details appear in the other files of this case.")
+    mark = lambda sign, colour, rows: "".join(f'<div style="display:flex;gap:10px;margin-top:7px"><b style="color:{colour};min-width:12px">{sign}</b><span>{escape(t)}</span></div>' for t in rows)      # noqa: E731
+    tone, label, title = (("bad", "Problem found", f"{len(bad)} check{'s' if len(bad) > 1 else ''} failed") if bad else ("warn", "Check by eye", f"{len(warn)} point{'s' if len(warn) > 1 else ''} to look at") if warn else
+                          ("ok", "No problem found", f"{len(ok)} check{'s' if len(ok) != 1 else ''} passed") if ok else ("none", "Not enough to check", "No date, amount or number that can be checked was read"))
+    result(tone, label, title, mark("✕", "#F87171", bad) + mark("!", "#FBBF24", warn) + mark("✓", "#4ADE80", ok) + mark("–", "#94A3B8", todo))
+    with C.card():
+        st.markdown(f'<div style="font-weight:650">To confirm it is genuine</div><div class="sp-caption">{escape(scan.CONFIRM.get(kind, "Ask whoever issued it for their own copy, and compare the two."))} '
+                    'Compare the numbers with the paper first: one misread digit gives a wrong answer.</div>', unsafe_allow_html=True)
 
 C.section("Details in the document", "and where else they appear in this case")
 if values:
@@ -150,7 +166,7 @@ if auth.can("upload"):
                     pipeline.analyse_file(fid, c, officer, modules=["D"])        # text only: a photo of a document cannot be checked for editing
                     store.log_custody(c, fid, "analyse", officer, json.dumps({"module": "document scan", "source": how.lower(), "photo_sha256": sha, "turned_from_mirror_image": r["mirrored"], "kind": kind, "page": i,
                                       "text_corrected_by_officer": text != "\n".join(p[1]["text"] for p in pages), "payment_confirmed_by_officer": v if payment else None, "bank": bank.status if bank else None,
-                                      "compared_with": twin[0] if twin else None, "different_lines": len(diff), "contradictions_inside": signs}))
+                                      "compared_with": twin[0] if twin else None, "different_lines": len(diff), "checks": [f"{a}: {b}" for a, b in found if a != "ok"]}))
             SS["scan_kept"] = (cid, k)
             st.rerun()
         except Exception as e:  # noqa: BLE001

@@ -24,5 +24,6 @@ else:
              st.Page("9_Scammer_Leads.py", title="Scammer leads", icon=":material/person_search:"),
              st.Page("10_Voice_Check.py", title="Voice check", icon=":material/graphic_eq:"),
              st.Page("11_Deepfake_Check.py", title="Deepfake check", icon=":material/face:"),
-             st.Page("12_Scan_Document.py", title="Scan document", icon=":material/photo_camera:")]
+             st.Page("12_Scan_Document.py", title="Scan document", icon=":material/photo_camera:"),
+             st.Page("13_Assistant.py", title="Case assistant", icon=":material/forum:")]
     st.navigation(pages, position="hidden").run()

@@ -65,8 +65,11 @@ code, pre, .sp-mono { font-family: var(--mono) !important; }
       font-size: 18px; vertical-align: -4px; }
 
 /* ---- chrome: hide Streamlit's own menu/footer, tighten padding ---- */
-#MainMenu, footer, [data-testid="stToolbar"], [data-testid="stDecoration"], [data-testid="stStatusWidget"], .stDeployButton { display: none !important; visibility: hidden; }
+#MainMenu, footer, [data-testid="stToolbarActions"], [data-testid="stAppDeployButton"], [data-testid="stMainMenu"], [data-testid="stDecoration"], [data-testid="stStatusWidget"], .stDeployButton { display: none !important; visibility: hidden; }
 header[data-testid="stHeader"] { background: transparent; height: 2.5rem; }
+/* the button that brings the sidebar back sits inside the toolbar, so the toolbar itself must stay */
+[data-testid="stExpandSidebarButton"] { display: inline-flex !important; visibility: visible !important; position: fixed; top: 4px; left: 4px; z-index: 1000; background: var(--navy-700) !important; border: 1px solid #3B7CFF !important; border-radius: 6px; }
+[data-testid="stExpandSidebarButton"] * { color: #fff !important; }
 [data-testid="stMainBlockContainer"], .block-container { padding: 0.6rem 2.25rem 3rem 2.25rem !important; max-width: 1440px; }
 [data-testid="stVerticalBlock"] { gap: var(--sp-3) !important; }
 [data-testid="stMarkdownContainer"] { width: 100%; }
@@ -258,7 +261,7 @@ a { color: var(--accent-600); }
 
 def _menu_icons() -> str:
     import icons
-    return "".join(f'.st-key-nav-{n}, .st-key-navon-{n} {{ --icon: {icons.mask(n)}; }}' for n in ("home", "upload_file", "view_list", "search", "timeline", "table_view", "hub", "graphic_eq", "face", "photo_camera", "smart_toy", "person_search", "description"))
+    return "".join(f'.st-key-nav-{n}, .st-key-navon-{n} {{ --icon: {icons.mask(n)}; }}' for n in ("home", "upload_file", "view_list", "search", "timeline", "table_view", "hub", "graphic_eq", "face", "photo_camera", "forum", "smart_toy", "person_search", "description"))
 
 
 # ---- the console look: flat panels, thin lines, square corners -----------------------------------------------------------------
@@ -316,6 +319,9 @@ h1.sp-title { font-size: 26px !important; font-weight: 600 !important; letter-sp
 .sp-info td:first-child { color: var(--ink-500); width: 36%; } .sp-info .hash { font: 12px var(--mono); word-break: break-all; }
 .sp-act tr, .sp-info tr, .sp-act, .sp-info { border: 0 !important; } .sp-act tr:first-child td, .sp-info tr:first-child td { border-top-width: 0 !important; padding-top: 2px !important; }
 [class*="st-key-cx_"] button { padding: .45rem .4rem !important; font-size: 13.5px !important; }
+.sp-me { display: flex; justify-content: flex-end; margin: 6px 0 12px; } .sp-me span { background: #1D4ED8; color: #fff; padding: 10px 15px; border-radius: 12px 12px 3px 12px; max-width: 80%; font-size: 15px; }
+.sp-bot { display: flex; gap: 12px; margin: 0 0 12px; } .sp-bot > .sp-ic { flex: none; } .sp-bot > div:last-child { background: #101C36; border: 1px solid #2A416D; border-radius: 3px 12px 12px 12px; padding: 12px 16px; word-break: break-word; line-height: 1.6; font-size: 15px; }
+.sp-bot .li { display: flex; gap: 10px; margin: 5px 0; } .sp-bot .li i { flex: none; min-width: 14px; font-style: normal; color: #7DB7FF; font-weight: 600; } .sp-bot .ln:first-child { font-weight: 600; } .sp-bot b { color: #fff; } .sp-bot b.am { color: #FFB4B4; }
 .sp-q { margin: 2px 0 8px; font-weight: 600; } .sp-a { padding: 0 0 0 14px; border-left: 2px solid var(--accent); white-space: pre-line; word-break: break-word; line-height: 1.6; font-size: 14px; }
 
 /* home: the four main tools show what a result looks like */

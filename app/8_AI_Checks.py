@@ -1,4 +1,4 @@
-"""AI checks: AI labels inside files and the trained edit detectors, which are experimental and never change a verdict."""
+"""AI checks: pictures made by AI tools, AI labels inside files and the trained edit detectors, which are experimental and never change a verdict."""
 import json
 import sys
 from html import escape
@@ -10,15 +10,20 @@ import streamlit as st
 
 import auth
 import components as C
+import deepfake_view as V
 import ui
-from core import ai_label, intake, learned, render
+from core import ai_label, deepfake, intake, learned, render
 from db import store
 
-c, case, officer = ui.page("AI checks", "Signs of AI tools and edited areas in pictures")
+c, case, officer = ui.page("AI checks", "Find pictures made by AI tools, and edited areas in payment screenshots")
 ui.require_case(case)
 added = ui.add_file(c, case, officer, "ai_up", "Add a file to check (JPG, PNG or PDF)", ["jpg", "jpeg", "png", "pdf"])
 if added:
     st.session_state["ai_file"] = added
+    if store.get_file(c, added).mime != "application/pdf":
+        st.session_state["ai_img"] = added
+    else:
+        added = None
 files = store.list_files(c, case.case_id)
 can_run = auth.can("upload")
 
@@ -32,7 +37,57 @@ def experimental(text):
     st.info(f"**Experimental.** {text} It does not change the file's score or verdict.", icon=":material/science:")
 
 
-tab_label, tab_edit = st.tabs(["AI labels", "Edited areas"])
+def check_picture(f):
+    """Run the check, keep the result for this visit and record it in the custody log."""
+    img = render.page_image(f, 1)
+    r = deepfake.check_image(img)
+    try:
+        labels = ai_label.scan(intake.file_path(f))
+    except OSError:
+        labels = []
+    verdict = deepfake.conclude_image(r, labels)
+    st.session_state[f"ai_pic_{f.file_id}"] = (img, r, verdict)
+    store.log_custody(c, f.file_id, "analyse", officer, json.dumps({"module": "experimental AI image check", "result": verdict[1], **{k: round(r[k], 3) for k in ("picture", "newer") if r[k] is not None}}))
+
+
+tab_image, tab_label, tab_edit = st.tabs(["AI-made image", "AI labels", "Edited areas"])
+
+with tab_image:
+    pics = {f.file_id: f for f in sorted(files, key=lambda f: -f.file_id) if f.mime != "application/pdf"}
+    have_ai = deepfake.available()
+    if not (have_ai["picture"] or have_ai["newer"]):
+        C.empty_state("smart_toy", "The AI image models are not installed", "Run deepfake_model/export_models.py once. It saves them in models/deepfake.")
+    elif not pics:
+        C.empty_state("image", "No pictures in this case", "Add a JPG or PNG above. It is checked at once.")
+    else:
+        a, b, d = st.columns([4, 1.5, 1.5], vertical_alignment="bottom")
+        pid = a.selectbox("Picture", list(pics), format_func=lambda i: pics[i].original_name, key="ai_img")
+        one = b.button("Check picture", type="primary", icon=":material/search:", width="stretch", disabled=not can_run)
+        every = d.button(f"Check all {len(pics)}", icon=":material/view_list:", width="stretch", disabled=not can_run)
+        st.markdown('<div class="sp-caption">For any photo: places, vehicles, damage, goods or people. For a swapped face in a real photo, use Deepfake check.</div>', unsafe_allow_html=True)
+        todo = list(pics.values()) if every else [pics[pid]] if one or added == pid else []
+        if todo:
+            bar = st.progress(0.0, "Checking on this computer…")
+            for n, f in enumerate(todo, 1):
+                try:
+                    check_picture(f)
+                except Exception as e:  # noqa: BLE001
+                    st.error(f"{f.original_name} could not be checked ({type(e).__name__}).", icon=":material/error:")
+                bar.progress(n / len(todo), f"Checked {n} of {len(todo)}")
+            bar.empty()
+        if got := st.session_state.get(f"ai_pic_{pid}"):
+            html, height = V.panel(*got)
+            st.iframe(html, height=height)
+            C.section("What to do next")
+            with C.card():
+                st.markdown("\n".join(f"{i}. {s}" for i, s in enumerate(V.IMAGE_STEPS[got[2][0]], 1)))
+        seen = [(f, st.session_state[f"ai_pic_{i}"]) for i, f in pics.items() if f"ai_pic_{i}" in st.session_state]
+        if len(seen) > 1:
+            C.section("Pictures checked", "highest first")
+            top = lambda x: max(v for v in (x[1][1]["picture"], x[1][1]["newer"], 0) if v is not None)      # noqa: E731
+            order = {"bad": 0, "warn": 1, "ok": 2}
+            st.dataframe([{"Picture": f.original_name, "Result": g[2][1], "Score": f"{top((f, g)) * 100:.0f} / 100"} for f, g in sorted(seen, key=lambda x: (order[x[1][2][0]], -top(x)))], hide_index=True, width="stretch")
+    experimental("In our test it caught 32 of 37 AI pictures from five tools and wrongly flagged 3 of 100 real photos.")
 
 with tab_label:
     st.markdown('<div class="sp-caption">Some AI tools write a label into the pictures they make. This reads it.</div>', unsafe_allow_html=True)

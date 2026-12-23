@@ -58,3 +58,10 @@ def test_wide_crop_is_square_and_stays_inside():
     im = np.zeros((300, 200, 3), np.uint8)
     assert D.wide_crop(im, (80, 100, 40, 60)).shape == (114, 114, 3)
     assert D.wide_crop(im, (0, 0, 150, 190)).shape == (200, 200, 3)
+
+
+def test_ai_image_verdicts():
+    r = lambda p, n: dict(faces=[], small=0, picture=p, newer=n, picture_level=D.level("picture", p), newer_level=D.level("newer", n))      # noqa: E731
+    assert D.conclude_image(r(.1, .95))[0] == "bad" and D.conclude_image(r(.95, .1))[0] == "bad"
+    assert D.conclude_image(r(.1, .7))[0] == "warn" and D.conclude_image(r(.1, .1))[0] == "ok"
+    assert D.conclude_image(r(.1, .1), [("made", "Midjourney")])[1] == "Labelled as AI" and D.conclude_image(r(.1, .1), [("credentials", "x")])[0] == "ok"
