@@ -32,7 +32,7 @@ with C.card(key="voice_up"):
     up = a.file_uploader("1. Suspicious recording", type=voice.TYPES, key="v_sus", disabled=not auth.can("upload"))
     refs = b.file_uploader("2. The real person: 1 to 3 recordings", type=voice.TYPES, accept_multiple_files=True, key="v_ref", disabled=not auth.can("upload") or not speaker.available())
     call = d3.file_uploader("3. The suspected caller, speaking normally (optional)", type=voice.TYPES, key="v_call", disabled=not auth.can("upload") or not speaker.available())
-    st.markdown('<div class="sp-caption">WhatsApp voice notes, call recordings and videos: OGG, MP3, M4A, WAV, MP4 and others. At least 3 seconds of clear speech; 10 or more is better. For the real person, <b>two or three recordings from different days are more reliable than one</b>.</div>', unsafe_allow_html=True)
+    st.markdown('<div class="sp-caption">WhatsApp voice notes, call recordings and videos: OGG, MP3, M4A, WAV, MP4 and others. At least 3 seconds of clear speech; 10 or more is better. For the real person, <b>two or three recordings from different days are more reliable than one</b>. Use normal speech such as an interview or a call, not acting or film dialogues.</div>', unsafe_allow_html=True)
     hin = st.radio("Language spoken", ["Hindi or English", "Another language"], horizontal=True, key="v_lang") == "Hindi or English"
 
 if not up:
@@ -153,7 +153,7 @@ with st.expander("How reliable is this?"):
 
 - **Hindi test clips:** all 40 clones were caught and none of 60 real people was flagged. These clones came from two older tools.
 - **Loud noise** (tested with background chatter): noise hides most clones, so it usually says "Too noisy". A genuine recording made in the same place helps: it then caught about 4 in 10 of the hidden clones without flagging a real voice.
-- **Mimicry by a person:** a practised mimic of an actor reached 52 out of 100 against the actor, so only 60 or more counts as a close match, or 65 when two or three genuine recordings are given. That is one mimic, not a measured success rate. With real people in different interviews (English, 15 people), 92% of the pairs reached 60, so some genuine recordings are also shown as "not a close match". A better mimic can still pass. Untrained imitators rarely fool this kind of check, but skilled ones sometimes do. Short clips and strong acting make it less reliable.
+- **Mimicry by a person:** a practised mimic of an actor reached 52 out of 100 against the actor, so only 60 or more counts as a close match, or 65 when two or three genuine recordings are given. That is one mimic, not a measured success rate. With real people in different interviews (English, 15 people), 92% of the pairs reached 60, so some genuine recordings are also shown as "not a close match". A better mimic can still pass. In a small Hindi test on 23 Dec, all 5 mimicry clips of two actors were flagged, but so were 2 genuine film dialogues compared with an interview: acting changes the voice. Untrained imitators rarely fool this kind of check, but skilled ones sometimes do. Short clips and strong acting make it less reliable.
 - **Tamil, Assamese and Nepali:** it wrongly flags many real voices.
 - **Same person:** 97% recognised, 0.2% of different people mixed up, on 61 Hindi speakers. Recordings from different days score lower.
 
