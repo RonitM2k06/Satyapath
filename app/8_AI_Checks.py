@@ -87,7 +87,7 @@ with tab_image:
             top = lambda x: max(v for v in (x[1][1]["picture"], x[1][1]["newer"], 0) if v is not None)      # noqa: E731
             order = {"bad": 0, "warn": 1, "ok": 2}
             st.dataframe([{"Picture": f.original_name, "Result": g[2][1], "Score": f"{top((f, g)) * 100:.0f} / 100"} for f, g in sorted(seen, key=lambda x: (order[x[1][2][0]], -top(x)))], hide_index=True, width="stretch")
-    experimental("In our test it caught 32 of 37 AI pictures from five tools and wrongly flagged 3 of 100 real photos.")
+    experimental("In our widest test, of 57 AI pictures it called 23 AI-made, 9 undecided and missed 25. Of 168 real photos, most with a colour or beauty filter, it wrongly called 4 AI-made and 9 undecided.")
 
 with tab_label:
     st.markdown('<div class="sp-caption">Some AI tools write a label into the pictures they make. This reads it.</div>', unsafe_allow_html=True)

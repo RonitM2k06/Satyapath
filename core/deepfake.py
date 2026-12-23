@@ -103,7 +103,7 @@ def face_score(crop_bgr: np.ndarray) -> float:
     return float(e[1] / e.sum())                                        # 0 = genuine, 1 = altered
 
 
-def photo_score(bgr: np.ndarray, box) -> float:
+def _photo_once(bgr: np.ndarray, box) -> float:
     """The team's own model: the face with its surroundings, prepared as in deepfake_model/train_faces.py."""
     im = wide_crop(bgr, box)
     im = cv2.resize(im, (224, 224), interpolation=cv2.INTER_AREA if im.shape[0] > 224 else cv2.INTER_LINEAR)[..., ::-1]
@@ -116,7 +116,7 @@ def picture_score(bgr: np.ndarray) -> float:
     return float(1 / (1 + np.exp(-np.clip(y, -30, 30))))
 
 
-def newer_score(bgr: np.ndarray) -> float:
+def _newer_once(bgr: np.ndarray) -> float:
     """Sieve's own steps: a borderline picture gets a second look at its original resolution, and the two are averaged."""
     def look(resize):
         return float(_run(NEWER, _prepare(bgr[..., ::-1], resize, 384, INET, Image.BILINEAR))[0])
@@ -127,6 +127,43 @@ def newer_score(bgr: np.ndarray) -> float:
     if .25 <= prob(z) <= .85:
         z = (z + look(max(min(bgr.shape[:2]), 384))) / 2
     return prob(z)
+
+
+def _neutral(bgr: np.ndarray) -> np.ndarray:
+    """The picture without its tint or fade: every colour channel stretched to the full range."""
+    x = bgr.astype(np.float32)
+    lo, hi = np.percentile(x, (1, 99), axis=(0, 1))
+    return np.clip((x - lo) / np.maximum(hi - lo, 40) * 245 + 5, 0, 255).astype(np.uint8)
+
+
+def _tint(bgr: np.ndarray, gains) -> np.ndarray:
+    return np.clip(bgr.astype(np.float32) * np.array(gains, np.float32), 0, 255).astype(np.uint8)
+
+
+def steady(kind: str, once, bgr: np.ndarray, *more) -> float:
+    """A colour filter (Snapchat, Instagram) is not AI, but it moves the scores of these two models. A suspicious picture is therefore scored again without its tint,
+    warmer, cooler and in black and white. It counts as a sure sign only when every version agrees; otherwise the middle score stays below 'sure'.
+    Chosen on 23 Dec on 24 real photos, plain and with 6 home-made filters (168 pictures): wrongly called AI 21 -> 4 by the picture models; AI pictures called AI 31 -> 23 of 57, 6 more are undecided and 2 more missed."""
+    sure, unsure = limits(kind)
+    first = once(bgr, *more)
+    if first < unsure:
+        return first
+    n = _neutral(bgr)
+    versions = [n, _tint(n, (.8, .98, 1.12)), _tint(n, (1.12, .98, .8))]
+    if kind == "photo":
+        versions.append(cv2.cvtColor(cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY), cv2.COLOR_GRAY2BGR))
+    scores = [first] + [once(v, *more) for v in versions]
+    if min(scores) >= sure or kind == "photo":
+        return min(scores)
+    return min(float(np.median(scores)), sure - .01)
+
+
+def newer_score(bgr: np.ndarray) -> float:
+    return steady("newer", _newer_once, bgr)
+
+
+def photo_score(bgr: np.ndarray, box) -> float:
+    return steady("photo", _photo_once, bgr, box)
 
 
 def check(bgr: np.ndarray) -> dict:
@@ -160,7 +197,7 @@ def conclude(r: dict) -> tuple[str, str, str]:
     if "bad" in whole:
         return "bad", "Possible AI-made picture", "The picture as a whole shows signs of being made or edited by an AI tool."
     if "warn" in whole or any(f["level"] == "warn" for f in faces):
-        return "warn", "Undecided", "There are some signs of AI, but not enough to say."
+        return "warn", "Undecided", "There are some signs of AI, but not enough to say. A strong filter or beauty mode can also cause this. Ask for the photo without the filter."
     if r["small"] and not faces:
         return "warn", "Face too small to check", "Ask for the original, larger picture."
     return "ok", "No sign of a deepfake", "This does not prove that the picture is genuine. Some fakes are missed, and WhatsApp compression can hide the signs of AI."
@@ -183,5 +220,5 @@ def conclude_image(r: dict, labels=()) -> tuple[str, str, str]:
     if "bad" in whole:
         return "bad", "Probably AI-made", "The picture has patterns that AI image tools leave behind."
     if "warn" in whole:
-        return "warn", "Undecided", "There are some signs of AI, but not enough to say."
-    return "ok", "No sign of AI found", "This does not prove that it is a real photo. In our test about 1 in 7 AI pictures was missed."
+        return "warn", "Undecided", "There are some signs of AI, but not enough to say. A strong filter or beauty mode can also cause this. Ask for the photo without the filter."
+    return "ok", "No sign of AI found", "This does not prove that it is a real photo. In our widest test 25 of 57 AI pictures were missed."
