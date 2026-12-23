@@ -1,0 +1,10 @@
+SATYAPATH - outside work included in this package
+
+Voice, signs of AI: Spectra-0 by lab260, CC BY-NC 4.0 (non-commercial use only)
+Voice, same speaker: WeSpeaker ResNet34-LM, CC BY 4.0
+Photos: GenD, Community Forensics, Sieve (MIT); YuNet from the OpenCV Zoo
+Text recognition: Tesseract OCR (Apache 2.0). File details: ExifTool by Phil Harvey
+Python, OpenCV, NumPy, SciPy, pandas, scikit-learn, ONNX Runtime, PyMuPDF (AGPL), ReportLab, PyAV/FFmpeg, Streamlit and others, each under its own licence (see python/Lib/site-packages/*.dist-info)
+Window: Microsoft WebView2 loader; go-webview2 and go-winloader by John Chadwick (MIT)
+Fonts and icons: IBM Plex, Phosphor
+Some models were converted to ONNX form; their weights were not changed otherwise. The face model face_small.onnx and the UPI model were trained by Team Quoders.

@@ -1,0 +1,26 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Satyapath Setup</title><style>
+*{box-sizing:border-box}body{margin:0;min-height:100vh;display:flex;flex-direction:column;background:#080F1F;color:#DDE3EA;font:15px/1.5 'Segoe UI',sans-serif}
+header{display:flex;gap:16px;align-items:center;padding:30px 40px 24px;background:#101C36;border-bottom:1px solid #2A416D}h1{margin:0;font-size:24px;letter-spacing:.1em}header p{margin:0;color:#9FB0C8}
+main{flex:1;padding:30px 40px}h2{margin:0 0 8px;font-size:21px}p{margin:0 0 14px}.m{color:#9FB0C8}.box{background:#101C36;border:1px solid #2A416D;border-radius:6px;padding:14px 18px;margin:18px 0}
+.r{display:flex;justify-content:space-between;gap:20px;padding:4px 0}.r span:last-child{text-align:right;word-break:break-all}label{display:flex;gap:10px;align-items:center;padding:5px 0;cursor:pointer}input{width:17px;height:17px;accent-color:#3B7CFF}
+footer{padding:18px 40px;display:flex;justify-content:flex-end;gap:12px;border-top:1px solid #1B2B4D}button{font:600 15px 'Segoe UI',sans-serif;border-radius:6px;padding:10px 26px;border:1px solid #3B7CFF;background:#2D68E0;color:#fff;cursor:pointer}
+button:hover{background:#3B7CFF}button:focus-visible,input:focus-visible{outline:2px solid #fff;outline-offset:2px}.bar{height:8px;background:#1B2B4D;border-radius:4px;overflow:hidden;margin:22px 0 10px}.bar i{display:block;height:100%;width:0;background:#3B7CFF;transition:width .3s}
+ol{list-style:none;margin:22px 0 0;padding:0}li{padding:5px 0;color:#71829D}li.on{color:#fff;font-weight:600}li.ok{color:#4CC2B4}li:before{content:"○";display:inline-block;width:26px}li.on:before{content:"●";color:#3B7CFF}li.ok:before{content:"✓"}
+.err{border-color:#FF6B6B;color:#FFC9C9;word-break:break-word}[hidden]{display:none!important}</style></head><body>
+<header><svg width="46" height="52" viewBox="0 0 64 72" fill="none" stroke="#fff" stroke-width="3.5"><path d="M32 3 6 13v22c0 17 11 29 26 34 15-5 26-17 26-34V13z"/><path d="m20 36 9 9 16-18"/></svg><div><h1>SATYAPATH</h1><p>Digital evidence triage</p></div></header>
+<main><section id="a"><h2 id="ti">Install Satyapath on this computer</h2><p class="m">Everything it needs is included: the program, text recognition in English and Hindi, and the AI models. No internet is needed, and your files stay on this computer.</p>
+<div class="box"><div class="r"><span class="m">Folder</span><span id="fo"></span></div><div class="r"><span class="m">Space needed</span><span id="ne"></span></div><div class="r"><span class="m">Space free</span><span id="fr"></span></div></div>
+<label><input type="checkbox" id="de" checked>Add an icon to the desktop</label><label id="dl"><input type="checkbox" id="dm" checked>Add example cases (invented people and numbers)</label></section>
+<section id="b" hidden><h2>Installing…</h2><p class="m">This takes a few minutes. You can keep using the computer.</p><div class="bar"><i id="ba"></i></div><p class="m" id="pc"></p><ol id="st"></ol></section>
+<section id="c" hidden><h2>Satyapath is ready</h2><p class="m">Open it from the desktop or the Start menu. The first check of each type takes a little longer, because the AI models have to load.</p><div class="box">Satyapath gives leads for the investigating officer. It does not replace the opinion of a forensic laboratory. The voice model may be used for non-commercial purposes only.</div></section>
+<section id="d" hidden><h2>Something went wrong</h2><div class="box err" id="er"></div><p class="m">Close this window and start the setup again after fixing it.</p></section></main>
+<footer><button id="go">Install</button><button id="op" hidden>Open Satyapath</button></footer>
+<script>const $=i=>document.getElementById(i),G=n=>(n/1e9).toFixed(1)+' GB';let S=[['copy','Copy the program and the AI models'],['prepare','Prepare for a fast start'],['check','Check that every part works'],['demo','Make the example cases'],['finish','Add to the Start menu']],busy=false,first=true;
+function show(x){for(const i of 'abcd')$(i).hidden=i!==x;$('go').hidden=x!=='a';$('op').hidden=x!=='c'}
+async function tick(){let s;try{s=await(await fetch('state',{cache:'no-store'})).json()}catch(e){setTimeout(tick,800);return}
+if(first){first=false;$('fo').textContent=s.folder;$('ne').textContent=G(s.need);$('fr').textContent=s.free?G(s.free):'unknown';if(s.update){$('ti').textContent='Update Satyapath';$('go').textContent='Update';$('dl').hidden=true;$('dm').checked=false}}
+if(s.error){$('er').textContent=s.error;show('d');return}if(s.finished){show('c');return}
+if(busy){const p=Math.min(100,100*s.done/s.total);$('ba').style.width=p+'%';$('pc').textContent=G(s.done)+' of '+G(s.total);const k=S.findIndex(q=>q[0]===s.step);[...$('st').children].forEach((l,i)=>l.className=i<k?'ok':i===k?'on':'')}
+setTimeout(tick,busy?400:1500)}
+$('go').onclick=async()=>{if(!$('dm').checked)S=S.filter(q=>q[0]!=='demo');for(const q of S){const l=document.createElement('li');l.textContent=q[1];$('st').append(l)}busy=true;show('b');await fetch('install?desktop='+($('de').checked?1:0)+'&demo='+($('dm').checked?1:0),{method:'POST'})};
+$('op').onclick=async()=>{await fetch('open',{method:'POST'});window.close()};tick()</script></body></html>

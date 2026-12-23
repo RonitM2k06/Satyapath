@@ -1,0 +1,13 @@
+SATYAPATH - digital evidence triage
+
+To install on a Windows 10 or 11 laptop (64-bit, 8 GB memory or more, about 8 GB free space for the setup file and the program):
+1. Copy Satyapath-Setup.exe to the laptop.
+2. Double-click it. Windows checks such a large file first, so the window can take a minute to appear.
+3. Press Install. No internet and no administrator password are needed.
+   Windows may show "Windows protected your PC", because this program has no paid signing certificate yet.
+   If you got the file directly from Team Quoders, choose "More info", then "Run anyway".
+
+Open it from the desktop or the Start menu. Close its window to stop it.
+To remove it: Settings > Apps > Installed apps > Satyapath > Uninstall.
+
+Satyapath gives leads for the investigating officer. It does not replace the opinion of a forensic laboratory.
